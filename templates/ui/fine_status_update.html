@@ -28,7 +28,7 @@
             <div class="fc-current"><small>Situação atual</small><strong>{{ fine.flow_label }}</strong></div>
             <p><b>Documento:</b> {{ fine.get_workflow_stage_display }}</p>
             {% if fine.action_label %}<p><b>Próxima ação:</b> {{ fine.action_label }}<br><b>Prazo:</b> {{ fine.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if fine.action_deadline and fine.deadline_alert %} · {{ fine.deadline_alert }}{% endif %}</p>{% endif %}
-            {% if fine.protocol_label %}<p><b>Protocolo:</b> {{ fine.protocol_label }} · {{ fine.protocol_reference }}</p>{% endif %}
+            {% if fine.protocol_label %}<p><b>Protocolo:</b> {{ fine.protocol_label }}{% if fine.internal_protocol_number %}<br><strong>Protocolo interno:</strong> {{ fine.internal_protocol_number }}{% endif %}{% if fine.protocol_reference %}<br><strong>Protocolo do órgão:</strong> {{ fine.protocol_reference }}{% endif %}</p>{% endif %}
             {% if fine.closure_label %}<p><b>Motivo:</b> {{ fine.closure_label }}</p>{% endif %}
             {% if fine.payment_on %}<p><b>Pagamento:</b> R$ {{ fine.payment_amount|floatformat:"2g" }} · {{ fine.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' fine.pk %}">Baixar comprovante</a></p>{% endif %}
             {% if not finished %}
@@ -39,7 +39,7 @@
                 <div class="fc-next">{{ form.operation.as_field_group }}</div>
                 <div>{{ form.stage.as_field_group }}</div>
                 <div data-event="plan">{{ form.next_action.as_field_group }}{{ form.deadline.as_field_group }}<small>Use o prazo da notificação. Não é calculado pela data da infração.</small></div>
-                <div data-event="protocol">{{ form.protocol_kind.as_field_group }}{{ form.protocol_ref.as_field_group }}</div>
+                <div data-event="protocol">{{ form.protocol_kind.as_field_group }}<p>Ao salvar o envio, o Transfrota gera um protocolo interno. Esse número não substitui o protocolo do órgão.</p>{{ form.protocol_ref.as_field_group }}</div>
                 <div data-event="pay">{{ form.paid_amount.as_field_group }}{{ form.paid_on.as_field_group }}{{ form.proof.as_field_group }}</div>
                 <div data-event="close">{{ form.closure.as_field_group }}</div>
                 <div>{{ form.reason.as_field_group }}</div>
@@ -51,7 +51,7 @@
             <h3>Histórico do acompanhamento</h3>
             <ol class="fc-history">
             {% for entry in history %}
-                <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.old_values.status|default:"Não informada" }} para {{ entry.new_values.status|default:"Não informada" }}</strong><p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
+                <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.old_values.status|default:"Não informada" }} para {{ entry.new_values.status|default:"Não informada" }}</strong>{% if entry.new_values.internal_protocol_number %}<p>Protocolo interno: {{ entry.new_values.internal_protocol_number }}{% if entry.new_values.protocol_reference %}<br>Protocolo do órgão: {{ entry.new_values.protocol_reference }}{% endif %}</p>{% endif %}<p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
             {% empty %}
                 <li><p>Nenhuma ação registrada no novo acompanhamento.</p></li>
             {% endfor %}

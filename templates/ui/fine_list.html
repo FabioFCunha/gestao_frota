@@ -179,7 +179,7 @@
         <div><strong>Situação</strong><br><span class="tag">{{ f.flow_label }}</span></div>
         <div><strong>Documento</strong><br>{{ f.get_workflow_stage_display }}</div>
         {% if f.action_label %}<div><strong>Próxima ação</strong><br>{{ f.action_label }}</div><div><strong>Prazo da ação</strong><br>{{ f.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if f.action_deadline and f.deadline_alert %} · {{ f.deadline_alert }}{% endif %}</div>{% endif %}
-        {% if f.protocol_label %}<div><strong>Protocolo</strong><br>{{ f.protocol_label }} · {{ f.protocol_reference }}</div>{% endif %}
+        {% if f.protocol_label %}<div><strong>Protocolo</strong><br>{{ f.protocol_label }}{% if f.internal_protocol_number %}<br><strong>Protocolo interno:</strong> {{ f.internal_protocol_number }}{% endif %}{% if f.protocol_reference %}<br><strong>Protocolo do órgão:</strong> {{ f.protocol_reference }}{% endif %}</div>{% endif %}
         {% if f.closure_label %}<div><strong>Encerramento</strong><br>{{ f.closure_label }}</div>{% endif %}
         {% if f.payment_on %}<div><strong>Pagamento</strong><br>R$ {{ f.payment_amount|floatformat:"2g" }} · {{ f.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' f.pk %}">Baixar comprovante</a></div>{% endif %}
         <div><strong>Nº do Auto de Infração</strong><br>{{ f.auto_number }}</div>

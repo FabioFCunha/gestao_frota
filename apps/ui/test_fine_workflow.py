@@ -35,10 +35,11 @@ class FineWorkflowTests(SimpleTestCase):
         self.assertEqual(form.updates()["action_deadline"], date(2026, 12, 22))
 
     def test_signed_protocol_waits_for_answer_without_overdue_action(self):
-        form = self.form("protocol", stage="penalidade", protocol_kind="recurso", protocol_ref="AB123")
+        form = self.form("protocol", stage="penalidade", protocol_kind="recurso")
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.updates()["workflow_state"], EM_ANDAMENTO)
         self.assertIsNone(form.updates()["action_deadline"])
+        self.assertEqual(form.updates()["protocol_reference"], "")
 
     def test_paid_needs_proof_actual_value_and_date(self):
         kwargs = {"paid_amount": "90.00", "paid_on": timezone.localdate().isoformat()}

@@ -13,7 +13,7 @@ class FineWorkflowForm(forms.Form):
     baseline = forms.CharField(widget=forms.HiddenInput)
     operation = forms.ChoiceField(label="O que deseja registrar?", choices=[
         ("plan", "Definir próxima ação e prazo"),
-        ("protocol", "Registrar protocolo"),
+        ("protocol", "Registrar envio e gerar protocolo interno"),
         ("pay", "Registrar pagamento"),
         ("close", "Encerrar sem pagamento"),
     ])
@@ -21,7 +21,7 @@ class FineWorkflowForm(forms.Form):
     next_action = forms.ChoiceField(label="Próxima ação", choices=[("", "Selecione")] + ACTIONS, required=False)
     deadline = forms.DateField(label="Prazo da próxima ação", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
     protocol_kind = forms.ChoiceField(label="Tipo de protocolo", choices=[("", "Selecione")] + PROTOCOLS, required=False)
-    protocol_ref = forms.CharField(label="Número do protocolo", max_length=150, required=False)
+    protocol_ref = forms.CharField(label="Protocolo do órgão (opcional)", max_length=150, required=False)
     paid_amount = forms.DecimalField(label="Valor efetivamente pago (R$)", max_digits=10, decimal_places=2, min_value=Decimal("0.01"), required=False)
     paid_on = forms.DateField(label="Data do pagamento", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
     proof = forms.FileField(label="Comprovante em PDF (até 5 MB)", required=False, widget=forms.ClearableFileInput(attrs={"accept": ".pdf,application/pdf"}))
@@ -54,7 +54,7 @@ class FineWorkflowForm(forms.Form):
             self.add_error("stage", "A penalidade já foi registrada para este auto.")
         required = {
             "plan": ("next_action", "deadline") if values.get("next_action") != "triagem" else ("next_action",),
-            "protocol": ("protocol_kind", "protocol_ref"),
+            "protocol": ("protocol_kind",),
             "pay": ("paid_amount", "paid_on", "proof"),
             "close": ("closure", "reason"),
         }

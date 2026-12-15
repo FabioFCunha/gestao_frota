@@ -447,6 +447,7 @@ class VehicleFine(BaseModel):
     action_deadline = models.DateField(null=True, blank=True)
     protocol_kind = models.CharField(max_length=12, blank=True, default="")
     protocol_reference = models.CharField(max_length=150, blank=True, default="")
+    internal_protocol_number = models.CharField(max_length=32, blank=True, default="")
     payment_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     payment_on = models.DateField(null=True, blank=True)
     closure_reason = models.CharField(max_length=16, blank=True, default="")
@@ -496,6 +497,16 @@ class VehicleFine(BaseModel):
 
     class Meta:
         ordering = ["-date", "-created_at"]
+
+
+class VehicleFineProtocol(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    fine = models.ForeignKey(VehicleFine, on_delete=models.CASCADE, related_name="internal_protocols")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def number(self):
+        return f"MUL-{timezone.localtime(self.created_at).year}-{self.pk:06d}"
 
 
 class VehicleFinePaymentEvidence(models.Model):

@@ -302,7 +302,7 @@
                 <div><dt>Situação</dt><dd><span class="tag">{{ f.flow_label }}</span></dd></div>
                 <div><dt>Documento</dt><dd>{{ f.get_workflow_stage_display }}</dd></div>
                 {% if f.action_label %}<div><dt>Próxima ação</dt><dd>{{ f.action_label }}</dd></div><div><dt>Prazo da ação</dt><dd>{{ f.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if f.action_deadline and f.deadline_alert %} · {{ f.deadline_alert }}{% endif %}</dd></div>{% endif %}
-                {% if f.protocol_label %}<div><dt>Protocolo</dt><dd>{{ f.protocol_label }} · {{ f.protocol_reference }}</dd></div>{% endif %}
+                {% if f.protocol_label %}<div><dt>Protocolo</dt><dd>{{ f.protocol_label }}{% if f.internal_protocol_number %}<br><strong>Protocolo interno:</strong> {{ f.internal_protocol_number }}{% endif %}{% if f.protocol_reference %}<br><strong>Protocolo do órgão:</strong> {{ f.protocol_reference }}{% endif %}</dd></div>{% endif %}
                 {% if f.closure_label %}<div><dt>Encerramento</dt><dd>{{ f.closure_label }}</dd></div>{% endif %}
                 {% if f.payment_on %}<div><dt>Pagamento</dt><dd>R$ {{ f.payment_amount|floatformat:"2g" }} · {{ f.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' f.pk %}">Baixar comprovante</a></dd></div>{% endif %}
                 <div><dt>Órgão autuador</dt><dd>{{ f.agency|default:"Não informado" }}</dd></div>

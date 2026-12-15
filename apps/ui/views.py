@@ -2164,7 +2164,7 @@ def fine_create(request):
 def fine_edit(request, pk):
     from urllib.parse import urlsplit
     from apps.fleet.fine_workflow import LABELS
-    from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, AuditLog
+    from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, VehicleFineProtocol, AuditLog
     from .fine_workflow import FineWorkflowForm
 
     fallback = reverse("fine_list")
@@ -2197,6 +2197,8 @@ def fine_edit(request, pk):
                 old_name = {"plan": "Pendente", "protocol": ("Recurso" if update["protocol_kind"] == "recurso" else "Em análise"),
                             "pay": "Paga", "close": ("Cancelada" if update["closure_reason"] == "cancelada" else "Encerrada")}[event]
                 compatible = VehicleFineStatus.objects.filter(name__iexact=old_name).order_by("pk").first()
+                if event == "protocol":
+                    update["internal_protocol_number"] = VehicleFineProtocol.objects.create(fine=fine).number
                 before = {"status": fine.flow_label, "prazo": fine.action_deadline,
                           "etapa": fine.workflow_stage, "proxima_acao": fine.next_action}
                 for key, val in update.items():
@@ -2212,7 +2214,10 @@ def fine_edit(request, pk):
                                         new_values={**{k: str(v) if v is not None else "" for k, v in update.items()},
                                                     "status": LABELS[update["workflow_state"]]},
                                         reason=form.cleaned_data["reason"])
-                messages.success(request, "Acompanhamento atualizado.")
+                if event == "protocol":
+                    messages.success(request, f"Protocolo interno gerado: {fine.internal_protocol_number}.")
+                else:
+                    messages.success(request, "Acompanhamento atualizado.")
                 return redirect(return_url)
         history = AuditLog.objects.filter(entity_type="vehicle_fine", entity_id=fine.pk,
                                           action="FLUXO DE MULTA").order_by("-created_at")[:12]
