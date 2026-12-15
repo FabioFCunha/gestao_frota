@@ -22,6 +22,37 @@ def compatibility_status(operation, update, review_result=None):
     return {"plan": "Pendente", "pay": "Paga"}.get(operation)
 
 
+def history_movement_title(previous, current):
+    """Label the recorded action, not the status snapshot it produced."""
+    previous, current = previous or {}, current or {}
+    event = current.get("evento")
+    if event == "notice":
+        return {
+            "autuacao": "Recebimento da notificação de autuação registrado",
+            "penalidade": "Recebimento da notificação de penalidade registrado",
+        }.get(current.get("workflow_stage"), "Recebimento da notificação registrado")
+    if event == "protocol":
+        return {
+            "indicar": "Envio da indicação do condutor registrado",
+            "defesa": "Envio da defesa prévia registrado",
+            "recurso": "Envio do recurso registrado",
+        }.get(current.get("protocol_kind"), "Envio ao órgão registrado")
+    title = {
+        "identify": "Condutor registrado no Transfrota",
+        "contact": "Comunicação ao motorista registrada",
+        "review": "Conferência da multa antiga registrada",
+        "plan": "Próxima ação e prazo definidos",
+        "pay": "Pagamento registrado",
+        "close": "Auto encerrado sem pagamento",
+    }.get(event)
+    if title:
+        return title
+    old_status, new_status = previous.get("status"), current.get("status")
+    if old_status and new_status and old_status != new_status:
+        return f"Situação alterada: {old_status} → {new_status}"
+    return "Movimentação sem tipo registrado"
+
+
 class IndicatedDriverField(forms.ModelChoiceField):
     def label_from_instance(self, driver):
         return driver.name if driver.active else f"{driver.name} (inativo)"

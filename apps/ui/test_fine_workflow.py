@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.fleet.fine_workflow import A_RESOLVER, EM_ANDAMENTO, PAGAS, deadline_flag, workflow_bucket
-from .fine_workflow import FineWorkflowForm, compatibility_status
+from .fine_workflow import FineWorkflowForm, compatibility_status, history_movement_title
 
 
 class FineWorkflowTests(SimpleTestCase):
@@ -224,3 +224,30 @@ class FineWorkflowTests(SimpleTestCase):
                          ["", "autuacao", "penalidade"])
         self.assertEqual(form.fields["workflow_stage"].clean("penalidade"), "penalidade")
         self.assertNotIn("driver", form.fields)
+
+
+class FineHistoryMovementTests(SimpleTestCase):
+    def test_existing_events_show_the_recorded_action_even_when_status_did_not_change(self):
+        for data, expected in (
+            ({"evento": "notice", "workflow_stage": "autuacao"}, "Recebimento da notificação de autuação registrado"),
+            ({"evento": "notice", "workflow_stage": "penalidade"}, "Recebimento da notificação de penalidade registrado"),
+            ({"evento": "contact"}, "Comunicação ao motorista registrada"),
+            ({"evento": "identify"}, "Condutor registrado no Transfrota"),
+            ({"evento": "review"}, "Conferência da multa antiga registrada"),
+            ({"evento": "plan"}, "Próxima ação e prazo definidos"),
+            ({"evento": "protocol", "protocol_kind": "indicar"}, "Envio da indicação do condutor registrado"),
+            ({"evento": "protocol", "protocol_kind": "defesa"}, "Envio da defesa prévia registrado"),
+            ({"evento": "protocol", "protocol_kind": "recurso"}, "Envio do recurso registrado"),
+            ({"evento": "pay"}, "Pagamento registrado"),
+            ({"evento": "close"}, "Auto encerrado sem pagamento"),
+        ):
+            with self.subTest(data=data):
+                self.assertEqual(history_movement_title(
+                    {"status": "A resolver"}, {"status": "A resolver", **data},
+                ), expected)
+
+    def test_legacy_entry_preserves_only_distinct_status_changes(self):
+        self.assertEqual(history_movement_title({"status": "A resolver"}, {"status": "A resolver"}),
+                         "Movimentação sem tipo registrado")
+        self.assertEqual(history_movement_title({"status": "A resolver"}, {"status": "Paga"}),
+                         "Situação alterada: A resolver → Paga")

@@ -2172,7 +2172,7 @@ def fine_edit(request, pk):
     from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, VehicleFineProtocol, AuditLog
     from apps.fleet.driver_scope import apply_driver_sector_scope
     from apps.fleet.models import Driver
-    from .fine_workflow import FineWorkflowForm, compatibility_status, registered_driver
+    from .fine_workflow import FineWorkflowForm, compatibility_status, history_movement_title, registered_driver
 
     fallback = reverse("fine_list")
     target = request.POST.get("voltar") if request.method == "POST" else request.GET.get("voltar")
@@ -2261,7 +2261,9 @@ def fine_edit(request, pk):
                 else:
                     messages.success(request, "Acompanhamento atualizado.")
                 return redirect(request.path + "?" + urlencode({"voltar": return_url}) if event in {"notice", "contact", "review", "protocol", "identify"} else return_url)
-        history = events[:12]
+        history = list(events[:12])
+        for entry in history:
+            entry.movement_title = history_movement_title(entry.old_values, entry.new_values)
         from datetime import date
         from apps.fleet.fine_workflow import deadline_flag
         deadlines = []
