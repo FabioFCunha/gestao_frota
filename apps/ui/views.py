@@ -730,7 +730,17 @@ def vehicle_dossier(request, pk):
     latest_km = VehicleMileage.objects.filter(vehicle=vehicle).order_by('-date').first()
     km_history = VehicleMileage.objects.filter(vehicle=vehicle).order_by('-date')[:10]
     maintenances = vehicle.maintenances.select_related('status', 'type', 'workshop').order_by('-entered_at')[:10]
-    fines = vehicle.fines.select_related('status').order_by('-date')[:10]
+    fines = list(vehicle.fines.select_related('status').order_by('-date', '-pk')[:10])
+    for fine in fines:
+        # The Detran import preserves the original characterization in the notes.
+        # Do not treat a status or the issuing agency as an infraction type.
+        notes = (fine.notes or "").splitlines()
+        types = {
+            value for line in notes
+            if line.startswith("Infração: ")
+            if (value := line.removeprefix("Infração: ").strip())
+        } if notes and notes[0].startswith("Detran-RJ / SEGOV / ") else set()
+        fine.infraction_type_label = next(iter(types)) if len(types) == 1 else ""
     inspections = vehicle.inspections.select_related('type', 'status').order_by('-date')[:10]
     exit_orders = vehicle.exit_orders.select_related('driver', 'opened_by', 'closed_by').order_by('-departed_at')[:10]
     pending_exit_order = next((order for order in exit_orders if order.state == VehicleExitOrder.State.PENDING), None)
@@ -1430,27 +1440,108 @@ def revision_action(request, pk):
 @login_required
 @module_permission("fleet.view_vehiclefine")
 def fine_list(request):
-    from apps.fleet.models import VehicleFine
-    from django.db.models import Prefetch
-    from apps.fleet.models import VehicleDriverAssignment
-    qs = VehicleFine.objects.select_related('vehicle', 'status').prefetch_related(
-        'vehicle__plate_history',
-        Prefetch(
-            'vehicle__driver_assignments',
-            queryset=VehicleDriverAssignment.objects.filter(is_active=True).select_related('driver'),
-            to_attr='active_driver_assignments',
-        ),
-    ).order_by('-date')
-    q = request.GET.get('q', '')
+    from django.core.paginator import Paginator
+    from django.db.models import Count, Prefetch, Sum
+    from django.db.models.functions import TruncMonth
+    from apps.fleet.models import Vehicle, VehicleFine, VehicleDriverAssignment
+
+    sector = request.GET.get("sector")
+    qs = apply_sector_scope(VehicleFine.objects.all(), request.user, sector, "vehicle__sector")
+    q = request.GET.get("q", "").strip()[:150]
+    agency = request.GET.get("orgao", "").strip()[:150]
+    month = request.GET.get("mes", "").strip()
+    status = request.GET.get("situacao", "").strip()[:150]
+
+    agencies = list(qs.exclude(agency="").order_by("agency").values_list("agency", flat=True).distinct())
+    months = list(qs.order_by().annotate(bucket=TruncMonth("date"))
+                  .values_list("bucket", flat=True).order_by("-bucket").distinct())
+    months = [(m.strftime("%Y-%m"), m.strftime("%m/%Y")) for m in months if m]
     if q:
         qs = qs.filter(
-            Q(vehicle__plate_history__plate__icontains=q) |
-            Q(auto_number__icontains=q) |
-            Q(agency__icontains=q)
-        ).distinct()
-    context = {"fines": qs[:50], "q": q}
-    return render(request, "ui/fine_list.html", context)
+            Q(vehicle_id__in=Vehicle.objects.filter(plate_history__plate__icontains=q).values("pk")) |
+            Q(auto_number__icontains=q) | Q(agency__icontains=q)
+        )
+    if agency:
+        qs = qs.filter(agency=agency)
+    if month in dict(months):
+        year, number = (int(x) for x in month.split("-"))
+        qs = qs.filter(date__year=year, date__month=number)
+    else:
+        month = ""
 
+    state_rows = list(qs.order_by().values("status__name").annotate(total=Count("pk")))
+    status_counts = {r["status__name"]: r["total"] for r in state_rows}
+    preferred = ["Pendente", "Em análise", "Recurso", "OFICIO RECEBIDO", "VERIFICAR", "Paga", "Encerrada", "Cancelada"]
+    all_states = preferred + sorted(set(status_counts) - set(preferred))
+    if status not in all_states:
+        status = ""
+
+    def filter_url(**override):
+        query = request.GET.copy()
+        query.pop("page", None)
+        for k, value in override.items():
+            if value:
+                query[k] = value
+            else:
+                query.pop(k, None)
+        return reverse("fine_list") + ("?" + query.urlencode() if query else "")
+
+    display_names = {"OFICIO RECEBIDO": "Ofício recebido", "VERIFICAR": "Verificar"}
+    stats = [{"name": n, "label": display_names.get(n, n), "total": status_counts.get(n, 0),
+              "url": filter_url(situacao="" if status == n else n), "selected": status == n}
+             for n in all_states]
+    # Monetary cards follow search/month/agency, but always show the three buckets
+    # together even while the operator drills down into one status.
+    paid = Q(status__name__iexact="Paga")
+    pending = ~(paid | Q(status__name__iexact="Cancelada") | Q(status__name__iexact="Encerrada"))
+    money = qs.aggregate(
+        pending=Sum("amount", filter=pending),
+        pending_count=Count("pk", filter=pending),
+        paid=Sum("amount", filter=paid),
+        paid_count=Count("pk", filter=paid),
+        accumulated=Sum("amount"),
+        accumulated_count=Count("pk"),
+    )
+    finance = [
+        {"label": "Valor pendente", "tone": "pending", "value": money["pending"],
+         "count": money["pending_count"], "detail": "Autos não pagos, não cancelados e não encerrados"},
+        {"label": "Valor pago", "tone": "paid", "value": money["paid"],
+         "count": money["paid_count"], "detail": "Valor cadastrado dos autos marcados como pagos"},
+        {"label": "Valor acumulado", "tone": "total", "value": money["accumulated"],
+         "count": money["accumulated_count"], "detail": "Valor original de todos os autos, inclusive encerrados e cancelados"},
+    ]
+    scoped = qs.filter(status__name=status) if status else qs
+    summary = scoped.aggregate(total=Count("pk"), vehicles=Count("vehicle_id", distinct=True))
+    timeline = list(scoped.annotate(bucket=TruncMonth("date")).values("bucket")
+                    .annotate(total=Count("pk")).order_by("-bucket")[:12])[::-1]
+    largest = max((r["total"] for r in timeline), default=1)
+    peaks = sorted(timeline, key=lambda row: (row["total"], row["bucket"]), reverse=True)[:2]
+    peak_months = {row["bucket"] for row in peaks}
+    for row in timeline:
+        row["height"] = round(row["total"] * 100 / largest)
+        row["peak"] = row["bucket"] in peak_months
+    by_agency = list(scoped.order_by().values("agency").annotate(total=Count("pk"), amount=Sum("amount"))
+                     .order_by("-total", "agency")[:8])
+    for row in by_agency:
+        row["url"] = filter_url(orgao=row["agency"])
+        row["share"] = row["total"] * 100 / summary["total"]
+        row["share_width"] = round(row["share"])
+
+    listing = scoped.select_related("vehicle", "status").prefetch_related(
+        "vehicle__plate_history",
+        Prefetch("vehicle__driver_assignments",
+                 queryset=VehicleDriverAssignment.objects.filter(is_active=True).select_related("driver"),
+                 to_attr="active_driver_assignments"),
+    ).order_by("-date", "-pk")
+    page = Paginator(listing, 25).get_page(request.GET.get("page"))
+    params = request.GET.copy()
+    params.pop("page", None)
+    return render(request, "ui/fine_list.html", {
+        "fines": page.object_list, "page": page, "page_query": params.urlencode(),
+        "q": q, "month": month, "months": months, "agency": agency, "agencies": agencies,
+        "status": status, "stats": stats, "summary": summary, "timeline": timeline,
+        "by_agency": by_agency, "peaks": peaks, "finance": finance, "clear_url": reverse("fine_list") + ("?sector="+sector if sector in ("adm","lei-seca") else ""),
+    })
 
 
 @login_required
@@ -2061,23 +2152,59 @@ def fine_create(request):
 @login_required
 @module_permission("fleet.change_vehiclefine")
 def fine_edit(request, pk):
-    # A ação da lista é específica para alterar apenas a situação da multa.
-    from django.contrib.messages import get_messages
-    list(get_messages(request))
-
-    from apps.fleet.models import VehicleFine
+    from urllib.parse import urlsplit
+    from django import forms
+    from django.db import transaction
+    from apps.fleet.models import VehicleFine, AuditLog
     from .forms import FineStatusForm
-    fine = get_object_or_404(VehicleFine.objects.select_related("vehicle"), pk=pk)
-    validate_vehicle_scope(request.user, fine.vehicle, request.GET.get("sector"))
-    if request.method == 'POST':
-        form = FineStatusForm(request.POST, instance=fine)
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'Situação da multa atualizada com sucesso!')
-            return redirect('fine_list')
-    else:
-        form = FineStatusForm(instance=fine)
-    return render(request, 'ui/form.html', {'form': form, 'title': f'Alterar Situação: {fine.auto_number}', 'back_url': 'fine_list'})
+
+    class StatusUpdateForm(FineStatusForm):
+        reason = forms.CharField(label="Motivo ou referência", max_length=500,
+                                 widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Ex.: recurso protocolado, com referência do processo."}))
+        baseline = forms.CharField(widget=forms.HiddenInput)
+
+    fallback = reverse("fine_list")
+    target = request.POST.get("voltar") if request.method == "POST" else request.GET.get("voltar")
+    try:
+        url = urlsplit(target or "")
+        return_url = fallback + ("?" + url.query if not url.scheme and not url.netloc and url.path == fallback and url.query else "")
+    except ValueError:
+        return_url = fallback
+
+    with transaction.atomic():
+        qs = VehicleFine.objects.select_related("vehicle", "status")
+        if request.method == "POST":
+            qs = qs.select_for_update(of=("self",))
+        fine = get_object_or_404(qs, pk=pk)
+        validate_vehicle_scope(request.user, fine.vehicle, request.GET.get("sector"))
+        old_status = fine.status
+        form = StatusUpdateForm(request.POST if request.method == "POST" else None, instance=fine,
+                                initial={"baseline": str(old_status.pk)})
+        form.fields["status"].queryset = form.fields["status"].queryset.filter(active=True)
+        if request.method == "POST" and form.is_valid():
+            if form.cleaned_data["baseline"] != str(old_status.pk):
+                form.add_error(None, "A situação mudou desde que você abriu a página. Reabra esta multa antes de tentar novamente.")
+            elif form.cleaned_data["status"].pk == old_status.pk:
+                form.add_error("status", "Escolha uma situação diferente da atual.")
+            else:
+                new_status = form.cleaned_data["status"]
+                fine.status = new_status
+                fine.save(update_fields=["status", "updated_at"])
+                AuditLog.objects.create(user=request.user, module="veículos", action="ALTERAÇÃO DE MULTA",
+                                        entity_type="vehicle_fine", entity_id=fine.pk,
+                                        old_values={"status": old_status.name},
+                                        new_values={"status": new_status.name},
+                                        reason=form.cleaned_data["reason"])
+                messages.success(request, "Situação da multa atualizada.")
+                return redirect(return_url)
+        # ModelForm validation can change its in-memory instance even when nothing was saved.
+        fine.status = old_status
+        history = list(AuditLog.objects.filter(entity_type="vehicle_fine", entity_id=fine.pk,
+                                                action="ALTERAÇÃO DE MULTA").order_by("-created_at")[:12])
+        return render(request, "ui/fine_status_update.html", {
+            "fine": fine, "form": form, "old_status": old_status, "history": history, "return_url": return_url,
+        })
+
 
 @login_required
 @module_permission("fleet.change_vehiclefine")
