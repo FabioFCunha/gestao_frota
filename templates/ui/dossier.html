@@ -257,7 +257,7 @@
         .dossier-fines table{width:100%;min-width:650px}
         .dossier-fines th,.dossier-fines td{text-align:left}
         .dossier-fines .fine-date{white-space:nowrap}
-        .dossier-fines tbody tr[data-fine-row]{cursor:pointer}
+        .dossier-fines tbody tr[data-fine-row] button{cursor:pointer}
         .dossier-fines tbody tr[data-fine-row]:hover,.dossier-fines tbody tr[data-fine-row]:focus-within{background:#f1f6ff}
         .dossier-fine-dialog{width:min(740px,calc(100% - 28px));max-height:90vh;overflow:auto;border:1px solid #dbe5f2;border-radius:16px;padding:20px;color:#102341}
         .dossier-fine-dialog::backdrop{background:rgba(8,20,43,.6)}
@@ -281,7 +281,7 @@
             <tbody>
             {% for f in fines %}
                 <tr data-fine-row>
-                    <td><button type="button" class="secondary-action" data-dossier-fine-id="{{ f.id }}" data-dossier-fine-title="Auto {{ f.auto_number }}" aria-haspopup="dialog" aria-controls="dossier-fine-modal">{{ f.auto_number }}</button></td>
+                    <td><button type="button" class="secondary-action" data-dossier-fine-id="{{ f.id }}" data-dossier-fine-title="Auto {{ f.auto_number }}" aria-haspopup="dialog" popovertarget="dossier-fine-detail-{{ f.id }}">{{ f.auto_number }}</button></td>
                     <td>{{ f.agency|default:"Não informado" }}</td>
                     <td>{{ f.infraction_type_label|default:"Não informado" }}</td>
                     <td><span class="tag">{{ f.status.name }}</span></td>
@@ -291,15 +291,12 @@
             </tbody>
         </table>
         </div>
-        <dialog id="dossier-fine-modal" class="dossier-fine-dialog" aria-labelledby="dossier-fine-modal-title">
-            <div class="dossier-fine-dialog-head">
-                <h3 id="dossier-fine-modal-title">Detalhes da multa</h3>
-                <form method="dialog"><button class="secondary-action" autofocus>Fechar</button></form>
-            </div>
-            <div id="dossier-fine-modal-content"></div>
-        </dialog>
         {% for f in fines %}
-        <template id="dossier-fine-detail-{{ f.id }}">
+        <div popover="auto" role="dialog" aria-labelledby="dossier-fine-title-{{ f.id }}" class="dossier-fine-dialog" id="dossier-fine-detail-{{ f.id }}">
+            <div class="dossier-fine-dialog-head">
+                <h3 id="dossier-fine-title-{{ f.id }}">Auto {{ f.auto_number }}</h3>
+                <button class="secondary-action" type="button" popovertarget="dossier-fine-detail-{{ f.id }}" popovertargetaction="hide">Fechar</button>
+            </div>
             <dl class="dossier-fine-details">
                 <div><dt>Placa atual</dt><dd>{% for p in current_plates %}{{ p.plate }}{% empty %}Não informada{% endfor %}</dd></div>
                 <div><dt>Situação</dt><dd><span class="tag">{{ f.status.name }}</span></dd></div>
@@ -316,33 +313,8 @@
                 <a class="primary-action" href="{% url 'fine_edit' f.id %}">Mudar situação</a>
             </div>
             {% endif %}
-        </template>
+        </div>
         {% endfor %}
-        <script>
-        (function () {
-            const dialog = document.getElementById("dossier-fine-modal");
-            const content = document.getElementById("dossier-fine-modal-content");
-            const title = document.getElementById("dossier-fine-modal-title");
-            let active;
-            function openFine(button) {
-                const source = document.getElementById("dossier-fine-detail-" + button.dataset.dossierFineId);
-                if (!source || dialog.open) return;
-                active = button;
-                title.textContent = button.dataset.dossierFineTitle;
-                content.replaceChildren(source.content.cloneNode(true));
-                dialog.showModal();
-            }
-            document.querySelectorAll(".dossier-fines [data-fine-row]").forEach(row => {
-                const button = row.querySelector("[data-dossier-fine-id]");
-                button.addEventListener("click", () => openFine(button));
-                row.addEventListener("click", event => {
-                    if (!event.target.closest("button, a") && !window.getSelection().toString()) openFine(button);
-                });
-            });
-            dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
-            dialog.addEventListener("close", () => { if (active) active.focus(); });
-        })();
-        </script>
         {% else %}
         <div class="empty">Nenhuma multa registrada.</div>
         {% endif %}
