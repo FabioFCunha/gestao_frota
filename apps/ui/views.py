@@ -1476,7 +1476,8 @@ def fine_list(request):
                 query.pop(k, None)
         return reverse("fine_list") + ("?" + query.urlencode() if query else "")
 
-    stats = [{"name": n, "total": status_counts.get(n, 0),
+    display_names = {"OFICIO RECEBIDO": "Ofício recebido", "VERIFICAR": "Verificar"}
+    stats = [{"name": n, "label": display_names.get(n, n), "total": status_counts.get(n, 0),
               "url": filter_url(situacao="" if status == n else n), "selected": status == n}
              for n in all_states]
     # Monetary cards follow search/month/agency, but always show the three buckets
@@ -1504,12 +1505,17 @@ def fine_list(request):
     timeline = list(scoped.annotate(bucket=TruncMonth("date")).values("bucket")
                     .annotate(total=Count("pk")).order_by("-bucket")[:12])[::-1]
     largest = max((r["total"] for r in timeline), default=1)
+    peaks = sorted(timeline, key=lambda row: (row["total"], row["bucket"]), reverse=True)[:2]
+    peak_months = {row["bucket"] for row in peaks}
     for row in timeline:
         row["height"] = round(row["total"] * 100 / largest)
+        row["peak"] = row["bucket"] in peak_months
     by_agency = list(scoped.order_by().values("agency").annotate(total=Count("pk"), amount=Sum("amount"))
                      .order_by("-total", "agency")[:8])
     for row in by_agency:
         row["url"] = filter_url(orgao=row["agency"])
+        row["share"] = row["total"] * 100 / summary["total"]
+        row["share_width"] = round(row["share"])
 
     listing = scoped.select_related("vehicle", "status").prefetch_related(
         "vehicle__plate_history",
@@ -1524,7 +1530,7 @@ def fine_list(request):
         "fines": page.object_list, "page": page, "page_query": params.urlencode(),
         "q": q, "month": month, "months": months, "agency": agency, "agencies": agencies,
         "status": status, "stats": stats, "summary": summary, "timeline": timeline,
-        "by_agency": by_agency, "finance": finance, "clear_url": reverse("fine_list") + ("?sector="+sector if sector in ("adm","lei-seca") else ""),
+        "by_agency": by_agency, "peaks": peaks, "finance": finance, "clear_url": reverse("fine_list") + ("?sector="+sector if sector in ("adm","lei-seca") else ""),
     })
 
 
