@@ -22,7 +22,11 @@ def imported_infraction_type(notes):
     for line in lines[1:]:
         if line.startswith("Infração: "):
             label = unicodedata.normalize("NFC", " ".join(line.removeprefix("Infração: ").split()))
-            if label and label.casefold() not in {"-", "—", "não informado", "não informada", "sem informação", "n/a"}:
+            normalized = "".join(
+                ch for ch in unicodedata.normalize("NFKD", label.casefold())
+                if not unicodedata.combining(ch)
+            )
+            if label and normalized not in {"-", "—", "nao informado", "nao informada", "sem informacao", "n/a", "infracao com recurso"}:
                 labels[label.casefold()] = label
     return next(iter(labels.values())) if len(labels) == 1 else ""
 

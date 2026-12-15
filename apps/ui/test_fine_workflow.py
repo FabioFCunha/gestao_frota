@@ -283,6 +283,11 @@ class ImportedInfractionRankingTests(SimpleTestCase):
         self.assertEqual([row["share"] for row in chart["rows"]], [40, 20])
         self.assertEqual([row["width"] for row in chart["rows"]], [100, 50])
 
+    def test_status_description_is_not_an_infraction_type(self):
+        from .fine_workflow import imported_infraction_type
+        for value in ("INFRACAO COM RECURSO", "Infração com recurso"):
+            self.assertEqual(imported_infraction_type("Detran-RJ / SEGOV / Lote\nInfração: " + value), "")
+
     def test_ranking_limits_rows_and_supports_an_empty_selection(self):
         from .fine_workflow import rank_imported_infractions
         notes = [f"Detran-RJ / SEGOV / Importação\nInfração: Tipo {i}" for i in range(8)]
