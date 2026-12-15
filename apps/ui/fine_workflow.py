@@ -150,6 +150,9 @@ class FineWorkflowForm(forms.Form):
         if driver and op == "protocol" and v.get("protocol_kind") == "indicar":
             data["indicar_driver_id"] = str(driver.pk)
             data["indicar_driver_name"] = driver.name
+        elif op == "contact" and driver:
+            data["planned_driver_id"] = str(driver.pk)
+            data["planned_driver_name"] = driver.name
         elif op == "plan" and v.get("next_action") == "indicar":
             if driver:
                 data["planned_driver_id"] = str(driver.pk)

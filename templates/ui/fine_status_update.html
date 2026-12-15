@@ -93,7 +93,7 @@
                     <div class="fc-pair" data-stage="penalidade"><div class="fc-field">{{ form.appeal_due.as_field_group }}</div><div class="fc-field">{{ form.discount_due.as_field_group }}</div></div>
                     <p class="fc-help">Informe apenas os prazos que constam na notificação.</p>
                 </div>
-                <div data-event="contact"><div class="fc-field">{{ form.contacted_on.as_field_group }}</div><p class="fc-help">Comunicar não substitui a indicação ao órgão. Se a indicação já foi enviada, escolha o motorista e informe o protocolo.</p><button class="secondary-action" type="button" id="follow-indicate">Indicar condutor</button></div>
+                <div data-event="contact"><div class="fc-field">{{ form.contacted_on.as_field_group }}</div><p class="fc-help">Selecione o motorista e salve a comunicação. A data do protocolo só é necessária depois do envio ao órgão.</p><div class="fc-pair"><button class="secondary-action" type="button" id="follow-indicate" aria-controls="follow-driver" aria-expanded="false">Selecionar motorista</button><button class="secondary-action" type="button" id="follow-filed">Registrar protocolo da indicação</button></div><p id="follow-save-first" class="fc-help" role="status" hidden>Salve a comunicação antes de trocar de etapa. Se a indicação já foi enviada, você também pode acessar “Registrar envio” pelo seletor de ações.</p></div>
                 <div data-event="review">
                     <p>Use este atalho quando os prazos de indicação ou recurso já passaram. Isso não registra comunicação retroativa nem encerra a multa.</p>
                     <div class="fc-pair"><div class="fc-field">{{ form.reviewed_on.as_field_group }}</div><div class="fc-field">{{ form.review_result.as_field_group }}</div></div>
@@ -106,7 +106,7 @@
                 <div data-event="pay"><div class="fc-pair"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div></div><div class="fc-field">{{ form.proof.as_field_group }}</div></div>
                 <div data-event="close"><div class="fc-field">{{ form.closure.as_field_group }}</div><p class="fc-help">O documento recebido permanece como está. Registre a decisão do órgão em uma frase curta; não é preciso inventar um protocolo.</p></div>
                 <div class="fc-field"><label for="{{ form.reason.id_for_label }}" id="follow-reason-label">Observação (opcional)</label>{{ form.reason.errors }}{{ form.reason }}</div>
-                <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit">Salvar acompanhamento</button></div>
+                <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit" id="follow-submit">Salvar acompanhamento</button></div>
             </form>
             {% endif %}
         </section>
@@ -140,6 +140,8 @@
     const tabs = dialog.querySelector(".stepbar");
     const buttons = [...tabs.querySelectorAll("button")];
     const sections = dialog.querySelectorAll("[data-event], [data-fields], [data-stage]");
+    let showContactDriver = Boolean(document.getElementById("id_indicated_driver").value || document.querySelector("#follow-driver .errorlist"));
+    const contactDate = document.getElementById("id_contacted_on");
     const update = () => {
         sections.forEach(section => {
             const visible = section.dataset.stage ? op.value === "notice" && stage.value === section.dataset.stage
@@ -148,11 +150,13 @@
             section.hidden = !visible;
             section.querySelectorAll("input,select,textarea").forEach(field => field.disabled = !visible);
         });
-        const isIndication = (op.value === "protocol" && document.getElementById("id_protocol_kind").value === "indicar")
+        const isIndication = (op.value === "contact" && showContactDriver) || (op.value === "protocol" && document.getElementById("id_protocol_kind").value === "indicar")
             || (op.value === "plan" && document.getElementById("id_next_action").value === "indicar");
         const driver = document.getElementById("id_indicated_driver");
         document.getElementById("follow-driver").hidden = !isIndication;
         driver.disabled = !isIndication;
+        document.getElementById("follow-indicate").setAttribute("aria-expanded", String(op.value === "contact" && showContactDriver));
+        document.getElementById("follow-submit").textContent = op.value === "contact" ? "Salvar comunicação" : "Salvar acompanhamento";
         buttons.forEach(button => {
             const group = {contact:["contact"], pay:["pay","close"], notice:["notice","plan"], review:["review"]};
             const protocolKind = document.getElementById("id_protocol_kind").value;
@@ -168,6 +172,16 @@
         op.focus();
     }));
     document.getElementById("follow-indicate").addEventListener("click", () => {
+        showContactDriver = true;
+        update();
+        document.getElementById("id_indicated_driver").focus();
+    });
+    document.getElementById("follow-filed").addEventListener("click", () => {
+        if (contactDate.value !== contactDate.defaultValue || document.getElementById("id_indicated_driver").value) {
+            document.getElementById("follow-save-first").hidden = false;
+            return;
+        }
+        document.getElementById("follow-save-first").hidden = true;
         op.value = "protocol";
         document.getElementById("id_protocol_kind").value = "indicar";
         update();

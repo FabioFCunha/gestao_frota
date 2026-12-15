@@ -141,3 +141,14 @@ class FineWorkflowTests(SimpleTestCase):
         form = self.guided("protocol", protocol_kind="indicar", filed_on="2026-12-04",
                            protocol_ref="ORG-DEMO", indicated_driver="e8603ec3-488c-42a2-a4c2-914d30816d9e")
         self.assertIn("indicated_driver", form.errors)
+
+    def test_contact_with_selected_driver_does_not_file_indication(self):
+        self.fine.workflow_stage = "autuacao"
+        driver = SimpleNamespace(pk="driver-fixture", name="Motorista de teste")
+        form = self.guided("contact", contacted_on="2026-12-02", indicated_driver="driver-fixture")
+        with patch.object(form.fields["indicated_driver"], "to_python", return_value=driver):
+            self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.tracking_updates()["planned_driver_id"], "driver-fixture")
+        self.assertEqual(form.tracking_updates()["contacted_on"], "2026-12-02")
+        self.assertNotIn("indicar_filed_on", form.tracking_updates())
+        self.assertNotIn("protocol_kind", form.updates())
