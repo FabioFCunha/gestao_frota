@@ -1,52 +1,5 @@
 {% extends 'ui/base.html' %}
-{% block title %}Prontuário | Gestão de Frotas<div id="dossier-fine-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1100;align-items:center;justify-content:center;padding:20px;">
-    <div class="panel" style="width:min(720px,96vw);max-height:90vh;overflow:auto;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
-            <h3 id="dossier-fine-modal-title" style="margin:0;">Detalhes da multa</h3>
-            <button type="button" id="dossier-fine-modal-close" class="secondary-action">Fechar</button>
-        </div>
-        <div id="dossier-fine-modal-content"></div>
-    </div>
-</div>
-{% for f in fines %}
-<div id="dossier-fine-detail-{{ f.id }}" style="display:none;">
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 24px;">
-        <div><strong>Placa</strong><br>{% for p in f.vehicle.plate_history.all %}{% if not p.ends_on %}{{ p.plate }}{% endif %}{% empty %}Sem placa{% endfor %}</div>
-        <div><strong>Situação</strong><br><span class="tag">{{ f.status.name }}</span></div>
-        <div><strong>Nº do Auto de Infração</strong><br>{{ f.auto_number }}</div>
-        <div><strong>Órgão Autuador</strong><br>{{ f.agency|default:"-" }}</div>
-        <div><strong>Data da Infração</strong><br>{{ f.date|date:"d/m/Y H:i" }}</div>
-        <div><strong>Valor</strong><br>{% if f.amount %}R$ {{ f.amount }}{% else %}-{% endif %}</div>
-        <div><strong>Vencimento</strong><br>{{ f.due_date|date:"d/m/Y"|default:"-" }}</div>
-        <div style="grid-column:1/-1;"><strong>Observações / Processo SEI</strong><br>{{ f.notes|default:"-"|linebreaksbr }}</div>
-    </div>
-    <div style="margin-top:24px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
-        <a class="secondary-action" href="{% url 'fine_full_edit' f.id %}">Editar multa</a>
-        <a class="primary-action" href="{% url 'fine_edit' f.id %}">Mudar situação</a>
-    </div>
-</div>
-{% endfor %}
-<script>
-(function () {
-    const modal = document.getElementById('dossier-fine-modal');
-    const content = document.getElementById('dossier-fine-modal-content');
-    const title = document.getElementById('dossier-fine-modal-title');
-    function openFine(id, titleText) {
-        const source = document.getElementById('dossier-fine-detail-' + id);
-        if (!source) return;
-        title.textContent = titleText;
-        content.innerHTML = source.innerHTML;
-        modal.style.display = 'flex';
-    }
-    function closeFine() { modal.style.display = 'none'; }
-    document.querySelectorAll('[data-dossier-fine-id]').forEach(button => {
-        button.addEventListener('click', () => openFine(button.dataset.dossierFineId, button.dataset.dossierFineTitle));
-    });
-    document.getElementById('dossier-fine-modal-close').addEventListener('click', closeFine);
-    modal.addEventListener('click', event => { if (event.target === modal) closeFine(); });
-})();
-</script>
-{% endblock %}
+{% block title %}Prontuário | Gestão de Frotas{% endblock %}
 {% block heading %}Prontuário do Veículo{% endblock %}
 
 {% block content %}
@@ -298,19 +251,98 @@
 
 <!-- MULTAS E VISTORIAS -->
 <section class="grid">
-    <article class="panel">
-        <div class="panel-title"><div><h3>⚑ Multas</h3></div>{% if vehicle.active %}{% if perms.fleet.add_vehiclefine or request.user.is_system_creator %}
-<a class="primary-action" href="{% url 'fine_create' %}?vehicle={{ vehicle.id }}">Nova multa</a>
-{% endif %}{% endif %}</div>
+    <article class="panel dossier-fines" style="grid-column:1/-1;">
+        <style>
+        .dossier-fines .fine-table-wrap{overflow-x:auto}
+        .dossier-fines table{width:100%;min-width:650px}
+        .dossier-fines th,.dossier-fines td{text-align:left}
+        .dossier-fines .fine-date{white-space:nowrap}
+        .dossier-fines tbody tr[data-fine-row]{cursor:pointer}
+        .dossier-fines tbody tr[data-fine-row]:hover,.dossier-fines tbody tr[data-fine-row]:focus-within{background:#f1f6ff}
+        .dossier-fine-dialog{width:min(740px,calc(100% - 28px));max-height:90vh;overflow:auto;border:1px solid #dbe5f2;border-radius:16px;padding:20px;color:#102341}
+        .dossier-fine-dialog::backdrop{background:rgba(8,20,43,.6)}
+        .dossier-fine-dialog-head,.dossier-fine-details-actions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center}
+        .dossier-fine-details{display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}
+        .dossier-fine-details dt{font-weight:700}.dossier-fine-details dd{margin:3px 0 0;overflow-wrap:anywhere}
+        .dossier-fine-details .full{grid-column:1/-1}
+        .dossier-fine-details-actions{justify-content:flex-end;margin-top:18px}
+        @media(max-width:560px){.dossier-fine-details{grid-template-columns:1fr}}
+        </style>
+        <div class="panel-title">
+            <div><h3>⚑ Multas</h3>{% if fines %}<small>Clique no auto para ver os detalhes.</small>{% endif %}</div>
+            {% if vehicle.active %}{% if perms.fleet.add_vehiclefine or request.user.is_system_creator %}
+            <a class="primary-action" href="{% url 'fine_create' %}?vehicle={{ vehicle.id }}">Nova multa</a>
+            {% endif %}{% endif %}
+        </div>
         {% if fines %}
-        <table>
-            <thead><tr><th>AUTO</th><th>SITUAÇÃO</th><th>DATA</th></tr></thead>
+        <div class="fine-table-wrap">
+        <table aria-label="Autos mais recentes do veículo">
+            <thead><tr><th scope="col">Auto</th><th scope="col">Órgão autuador</th><th scope="col">Tipo de autuação</th><th scope="col">Situação</th><th scope="col">Data</th></tr></thead>
             <tbody>
-                {% for f in fines %}
-                <tr><td><button type="button" class="secondary-action" data-dossier-fine-id="{{ f.id }}" data-dossier-fine-title="Multa {{ f.auto_number }}">{{ f.auto_number }}</button></td><td><span class="tag">{{ f.status.name }}</span></td><td>{{ f.date|date:"d/m/Y" }}</td></tr>
-                {% endfor %}
+            {% for f in fines %}
+                <tr data-fine-row>
+                    <td><button type="button" class="secondary-action" data-dossier-fine-id="{{ f.id }}" data-dossier-fine-title="Auto {{ f.auto_number }}" aria-haspopup="dialog" aria-controls="dossier-fine-modal">{{ f.auto_number }}</button></td>
+                    <td>{{ f.agency|default:"Não informado" }}</td>
+                    <td>{{ f.infraction_type_label|default:"Não informado" }}</td>
+                    <td><span class="tag">{{ f.status.name }}</span></td>
+                    <td class="fine-date">{{ f.date|date:"d/m/Y" }}</td>
+                </tr>
+            {% endfor %}
             </tbody>
         </table>
+        </div>
+        <dialog id="dossier-fine-modal" class="dossier-fine-dialog" aria-labelledby="dossier-fine-modal-title">
+            <div class="dossier-fine-dialog-head">
+                <h3 id="dossier-fine-modal-title">Detalhes da multa</h3>
+                <form method="dialog"><button class="secondary-action" autofocus>Fechar</button></form>
+            </div>
+            <div id="dossier-fine-modal-content"></div>
+        </dialog>
+        {% for f in fines %}
+        <template id="dossier-fine-detail-{{ f.id }}">
+            <dl class="dossier-fine-details">
+                <div><dt>Placa atual</dt><dd>{% for p in current_plates %}{{ p.plate }}{% empty %}Não informada{% endfor %}</dd></div>
+                <div><dt>Situação</dt><dd><span class="tag">{{ f.status.name }}</span></dd></div>
+                <div><dt>Órgão autuador</dt><dd>{{ f.agency|default:"Não informado" }}</dd></div>
+                <div><dt>Data e hora da infração</dt><dd>{{ f.date|date:"d/m/Y H:i" }}</dd></div>
+                <div class="full"><dt>Tipo de autuação</dt><dd>{{ f.infraction_type_label|default:"Não informado" }}</dd></div>
+                <div><dt>Valor cadastrado</dt><dd>{% if f.amount is not None %}R$ {{ f.amount|floatformat:"2g" }}{% else %}Não informado{% endif %}</dd></div>
+                <div><dt>Vencimento</dt><dd>{{ f.due_date|date:"d/m/Y"|default:"Não informado" }}</dd></div>
+                <div class="full"><dt>Observações / Processo SEI</dt><dd>{{ f.notes|default:"Não informado"|linebreaksbr }}</dd></div>
+            </dl>
+            {% if perms.fleet.change_vehiclefine or request.user.is_system_creator %}
+            <div class="dossier-fine-details-actions">
+                <a class="secondary-action" href="{% url 'fine_full_edit' f.id %}">Editar dados</a>
+                <a class="primary-action" href="{% url 'fine_edit' f.id %}">Mudar situação</a>
+            </div>
+            {% endif %}
+        </template>
+        {% endfor %}
+        <script>
+        (function () {
+            const dialog = document.getElementById("dossier-fine-modal");
+            const content = document.getElementById("dossier-fine-modal-content");
+            const title = document.getElementById("dossier-fine-modal-title");
+            let active;
+            function openFine(button) {
+                const source = document.getElementById("dossier-fine-detail-" + button.dataset.dossierFineId);
+                if (!source || dialog.open) return;
+                active = button;
+                title.textContent = button.dataset.dossierFineTitle;
+                content.replaceChildren(source.content.cloneNode(true));
+                dialog.showModal();
+            }
+            document.querySelectorAll(".dossier-fines [data-fine-row]").forEach(row => {
+                const button = row.querySelector("[data-dossier-fine-id]");
+                button.addEventListener("click", () => openFine(button));
+                row.addEventListener("click", event => {
+                    if (!event.target.closest("button, a") && !window.getSelection().toString()) openFine(button);
+                });
+            });
+            dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+            dialog.addEventListener("close", () => { if (active) active.focus(); });
+        })();
+        </script>
         {% else %}
         <div class="empty">Nenhuma multa registrada.</div>
         {% endif %}
