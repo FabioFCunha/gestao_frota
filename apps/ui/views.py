@@ -2172,7 +2172,7 @@ def fine_edit(request, pk):
     from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, VehicleFineProtocol, AuditLog
     from apps.fleet.driver_scope import apply_driver_sector_scope
     from apps.fleet.models import Driver
-    from .fine_workflow import FineWorkflowForm, compatibility_status
+    from .fine_workflow import FineWorkflowForm, compatibility_status, registered_driver
 
     fallback = reverse("fine_list")
     target = request.POST.get("voltar") if request.method == "POST" else request.GET.get("voltar")
@@ -2194,6 +2194,7 @@ def fine_edit(request, pk):
                                          action="FLUXO DE MULTA").order_by("-created_at", "-pk")
         previous = events.filter(new_values__acompanhamento__isnull=False).values_list("new_values", flat=True).first()
         tracking = (previous or {}).get("acompanhamento") or {}
+        _, registered_driver_name = registered_driver(tracking)
         if fine.flow_key == "pagas":
             initial_operation = "pay"
         elif fine.flow_key == "encerradas":
@@ -2201,7 +2202,7 @@ def fine_edit(request, pk):
         elif tracking.get("review_result") == "open":
             initial_operation = "pay"
         elif fine.workflow_stage == "autuacao":
-            initial_operation = "contact"
+            initial_operation = "contact" if registered_driver_name else "identify"
         elif fine.workflow_stage == "penalidade":
             initial_operation = "pay"
         else:
@@ -2277,6 +2278,7 @@ def fine_edit(request, pk):
             "fine": fine, "form": form, "history": history, "return_url": return_url,
             "tracking": {key: (date.fromisoformat(value) if value and key.endswith("_on") else value)
                          for key, value in tracking.items()}, "deadlines": deadlines,
+            "registered_driver_name": registered_driver_name,
             "finished": fine.workflow_state in {"pagas", "encerradas"},
         })
 

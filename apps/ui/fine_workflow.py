@@ -27,6 +27,15 @@ class IndicatedDriverField(forms.ModelChoiceField):
         return driver.name if driver.active else f"{driver.name} (inativo)"
 
 
+def registered_driver(tracking):
+    for prefix in ("identified_driver", "indicar_driver"):
+        identifier = tracking.get(prefix + "_id")
+        name = tracking.get(prefix + "_name")
+        if identifier and name:
+            return identifier, name
+    return None, None
+
+
 class FineWorkflowForm(forms.Form):
     baseline = forms.CharField(widget=forms.HiddenInput)
     operation = forms.ChoiceField(label="O que deseja registrar?", choices=[
@@ -121,7 +130,13 @@ class FineWorkflowForm(forms.Form):
         for key in ("received_on", "contacted_on", "filed_on", "reviewed_on"):
             if values.get(key) and values[key] > timezone.localdate():
                 self.add_error(key, "A data ainda não ocorreu.")
-        if op == "contact" and stage != "autuacao":
+        if op == "contact" and self.guided:
+            driver_id, _ = registered_driver(self.tracking)
+            if not driver_id:
+                self.add_error(None, "Registre primeiro quem dirigia neste auto em Condutor.")
+            elif values.get("indicated_driver"):
+                self.add_error(None, "A comunicação usa o condutor já registrado. Nenhum motorista pode ser selecionado nesta etapa.")
+        elif op == "contact" and stage != "autuacao":
             self.add_error(None, "Registre a notificação de autuação antes de comunicar o motorista.")
         if op == "plan" and values.get("next_action") in {"indicar", "defesa"} and stage != "autuacao":
             self.add_error("stage", "Selecione a notificação de autuação para esta ação.")
@@ -154,6 +169,10 @@ class FineWorkflowForm(forms.Form):
             keep(("indicated_due", "defense_due") if v["stage"] == "autuacao" else ("appeal_due", "discount_due"))
         elif op == "contact":
             keep(("contacted_on",))
+            driver_id, name = registered_driver(self.tracking)
+            if driver_id:
+                data["contact_driver_id"] = driver_id
+                data["contact_driver_name"] = name
             if communication_number_factory is not None and not data.get("contact_protocol_number"):
                 data["contact_protocol_number"] = communication_number_factory()
         elif op == "protocol" and v.get("filed_on"):
@@ -168,9 +187,6 @@ class FineWorkflowForm(forms.Form):
         elif driver and op == "protocol" and v.get("protocol_kind") == "indicar":
             data["indicar_driver_id"] = str(driver.pk)
             data["indicar_driver_name"] = driver.name
-        elif op == "contact" and driver:
-            data["planned_driver_id"] = str(driver.pk)
-            data["planned_driver_name"] = driver.name
         elif op == "plan" and v.get("next_action") == "indicar":
             if driver:
                 data["planned_driver_id"] = str(driver.pk)

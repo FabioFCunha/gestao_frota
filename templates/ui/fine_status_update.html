@@ -67,7 +67,7 @@
             {% if tracking.autuacao_received_on %}<p><b>Autuação recebida em:</b> {{ tracking.autuacao_received_on|date:"d/m/Y" }}</p>{% endif %}
             {% if tracking.penalidade_received_on %}<p><b>Penalidade recebida em:</b> {{ tracking.penalidade_received_on|date:"d/m/Y" }}</p>{% endif %}
             {% if tracking.identified_driver_name %}<p><b>Condutor registrado no Transfrota:</b> {{ tracking.identified_driver_name }}</p>{% endif %}
-            {% if tracking.contacted_on %}<p><b>Motorista comunicado em:</b> {{ tracking.contacted_on|date:"d/m/Y" }}{% if tracking.contact_protocol_number %}<br><b>Protocolo interno da comunicação:</b> {{ tracking.contact_protocol_number }}{% endif %}</p>{% endif %}
+            {% if tracking.contacted_on %}<p><b>Motorista comunicado em:</b> {{ tracking.contacted_on|date:"d/m/Y" }}{% if tracking.contact_driver_name %} · {{ tracking.contact_driver_name }}{% endif %}{% if tracking.contact_protocol_number %}<br><b>Protocolo interno da comunicação:</b> {{ tracking.contact_protocol_number }}{% endif %}</p>{% endif %}
             {% if tracking.indicar_filed_on %}<p><b>Indicação protocolada em:</b> {{ tracking.indicar_filed_on|date:"d/m/Y" }} · {{ tracking.indicar_reference }}{% if tracking.indicar_driver_name %}<br><b>Condutor indicado:</b> {{ tracking.indicar_driver_name }}{% endif %}</p>{% endif %}
             {% if tracking.planned_driver_name and not tracking.indicar_filed_on %}<p><b>Motorista previsto para indicação:</b> {{ tracking.planned_driver_name }}</p>{% endif %}
             {% if tracking.defesa_filed_on %}<p><b>Defesa protocolada em:</b> {{ tracking.defesa_filed_on|date:"d/m/Y" }} · {{ tracking.defesa_reference }}</p>{% endif %}
@@ -85,7 +85,7 @@
                 {{ form.non_field_errors }}{{ form.baseline.errors }}
                 <div class="stepbar" aria-label="Etapas do acompanhamento" hidden>
                     <button type="button" data-op="notice">1. Notificação</button>
-                    <button type="button" data-op="{% if fine.workflow_stage == 'autuacao' %}contact{% else %}identify{% endif %}">2. Condutor</button>
+                    <button type="button" data-op="{% if registered_driver_name %}contact{% else %}identify{% endif %}">2. Condutor</button>
                     <button type="button" data-op="pay">3. Recurso e pagamento</button>
                     <button type="button" data-op="review">Conferir multa antiga</button>
                 </div>
@@ -97,7 +97,15 @@
                     <div class="fc-pair" data-stage="penalidade"><div class="fc-field">{{ form.appeal_due.as_field_group }}</div><div class="fc-field">{{ form.discount_due.as_field_group }}</div></div>
                     <p class="fc-help">Informe apenas os prazos que constam na notificação.</p>
                 </div>
-                <div data-event="contact"><div class="fc-field">{{ form.contacted_on.as_field_group }}</div><p class="fc-help">Ao salvar a comunicação, o Transfrota gera o protocolo interno automaticamente. Isso não registra o envio da indicação ao órgão.</p><div class="fc-pair"><button class="secondary-action" type="button" id="follow-indicate" aria-controls="follow-driver" aria-expanded="false">Selecionar motorista</button><button class="secondary-action" type="button" id="follow-identify">Registrar condutor no Transfrota</button><button class="secondary-action" type="button" id="follow-filed">Registrar indicação enviada ao órgão</button></div><p id="follow-save-first" class="fc-help" role="status" hidden>Salve a comunicação antes de trocar de etapa. Se a indicação já foi enviada, você também pode acessar “Registrar envio” pelo seletor de ações.</p></div>
+                <div data-event="contact">
+                    {% if registered_driver_name %}
+                        <div class="fc-current"><small>Motorista da comunicação</small><strong>{{ registered_driver_name }}</strong></div>
+                        <div class="fc-field">{{ form.contacted_on.as_field_group }}</div>
+                        <p class="fc-help">O Transfrota gera o protocolo interno ao salvar. Isso não registra o envio ao órgão.</p>
+                    {% else %}
+                        <p>Primeiro use <strong>Registrar condutor no Transfrota</strong> em “O que deseja registrar?”. Depois volte para salvar a comunicação.</p>
+                    {% endif %}
+                </div>
                 <div data-event="identify"><p>Registre quem dirigia para o histórico da frota. Não é preciso informar notificação, prazo nem protocolo do órgão.</p></div>
                 <div data-event="review">
                     <p>Use este atalho quando os prazos de indicação ou recurso já passaram. Isso não registra comunicação retroativa nem encerra a multa.</p>
@@ -145,8 +153,6 @@
     const tabs = dialog.querySelector(".stepbar");
     const buttons = [...tabs.querySelectorAll("button")];
     const sections = dialog.querySelectorAll("[data-event], [data-fields], [data-stage]");
-    let showContactDriver = Boolean(document.getElementById("id_indicated_driver").value || document.querySelector("#follow-driver .errorlist"));
-    const contactDate = document.getElementById("id_contacted_on");
     const update = () => {
         sections.forEach(section => {
             const visible = section.dataset.stage ? op.value === "notice" && stage.value === section.dataset.stage
@@ -155,13 +161,13 @@
             section.hidden = !visible;
             section.querySelectorAll("input,select,textarea").forEach(field => field.disabled = !visible);
         });
-        const isIndication = op.value === "identify" || (op.value === "contact" && showContactDriver) || (op.value === "protocol" && document.getElementById("id_protocol_kind").value === "indicar")
+        const isIndication = op.value === "identify" || (op.value === "protocol" && document.getElementById("id_protocol_kind").value === "indicar")
             || (op.value === "plan" && document.getElementById("id_next_action").value === "indicar");
         const driver = document.getElementById("id_indicated_driver");
         document.getElementById("follow-driver").hidden = !isIndication;
         driver.disabled = !isIndication;
         document.getElementById("follow-driver-label").textContent = op.value === "identify" ? "Condutor que dirigia" : "Motorista a indicar";
-        document.getElementById("follow-indicate").setAttribute("aria-expanded", String(op.value === "contact" && showContactDriver));
+        document.getElementById("follow-submit").disabled = op.value === "contact" && !document.getElementById("id_contacted_on");
         document.getElementById("follow-submit").textContent = op.value === "contact" ? "Salvar comunicação" : op.value === "identify" ? "Salvar condutor" : "Salvar acompanhamento";
         buttons.forEach(button => {
             const group = {contact:["contact","identify"], identify:["contact","identify"], pay:["pay","close"], notice:["notice","plan"], review:["review"]};
@@ -177,27 +183,6 @@
         update();
         op.focus();
     }));
-    document.getElementById("follow-indicate").addEventListener("click", () => {
-        showContactDriver = true;
-        update();
-        document.getElementById("id_indicated_driver").focus();
-    });
-    document.getElementById("follow-identify").addEventListener("click", () => {
-        op.value = "identify";
-        update();
-        document.getElementById("id_indicated_driver").focus();
-    });
-    document.getElementById("follow-filed").addEventListener("click", () => {
-        if (contactDate.value !== contactDate.defaultValue || document.getElementById("id_indicated_driver").value) {
-            document.getElementById("follow-save-first").hidden = false;
-            return;
-        }
-        document.getElementById("follow-save-first").hidden = true;
-        op.value = "protocol";
-        document.getElementById("id_protocol_kind").value = "indicar";
-        update();
-        document.getElementById("id_indicated_driver").focus();
-    });
     const noticeDate = document.getElementById("id_received_on");
     let lastStage = stage.value;
     stage.addEventListener("change", () => {
