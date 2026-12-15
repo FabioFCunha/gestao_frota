@@ -45,6 +45,9 @@
         <p>Registrado em {{ fine.date|date:"d/m/Y" }}{% if fine.amount is not None %} · R$ {{ fine.amount|floatformat:"2g" }}{% endif %}</p></div>
         <a href="{{ return_url }}" class="secondary-action">Voltar à lista</a>
     </div>
+    {% for message in messages %}{% if message.level_tag == "success" %}
+    <div role="status" style="padding:12px 16px;border:1px solid #a9d4ba;border-radius:10px;background:#edf9f1;color:#174b32;font-weight:700;">{{ message }}</div>
+    {% endif %}{% endfor %}
     {% if deadlines %}
     <div class="fc-deadlines" aria-label="Prazos do auto">
         {% for name, day, flag in deadlines %}

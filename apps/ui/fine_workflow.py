@@ -11,6 +11,17 @@ from apps.fleet.fine_workflow import (
 )
 
 
+def compatibility_status(operation, update, review_result=None):
+    """Synchronize legacy status only for actions that actually change it."""
+    if operation == "protocol":
+        return "Recurso" if update.get("protocol_kind") == "recurso" else "Em análise"
+    if operation == "close":
+        return "Cancelada" if update.get("closure_reason") == "cancelada" else "Encerrada"
+    if operation == "review" and review_result == "open":
+        return "Pendente"
+    return {"plan": "Pendente", "pay": "Paga"}.get(operation)
+
+
 class IndicatedDriverField(forms.ModelChoiceField):
     def label_from_instance(self, driver):
         return driver.name if driver.active else f"{driver.name} (inativo)"

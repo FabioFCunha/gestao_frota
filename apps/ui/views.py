@@ -2167,7 +2167,7 @@ def fine_edit(request, pk):
     from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, VehicleFineProtocol, AuditLog
     from apps.fleet.driver_scope import apply_driver_sector_scope
     from apps.fleet.models import Driver
-    from .fine_workflow import FineWorkflowForm
+    from .fine_workflow import FineWorkflowForm, compatibility_status
 
     fallback = reverse("fine_list")
     target = request.POST.get("voltar") if request.method == "POST" else request.GET.get("voltar")
@@ -2220,10 +2220,7 @@ def fine_edit(request, pk):
                 update = form.updates()
                 event = form.cleaned_data["operation"]
                 # Mantém integração com os relatórios fora do módulo sem expor os nomes antigos.
-                old_name = {"plan": "Pendente", "protocol": ("Recurso" if update["protocol_kind"] == "recurso" else "Em análise"),
-                            "pay": "Paga", "close": ("Cancelada" if update["closure_reason"] == "cancelada" else "Encerrada")}.get(event)
-                if event == "review" and form.cleaned_data["review_result"] == "open":
-                    old_name = "Pendente"
+                old_name = compatibility_status(event, update, form.cleaned_data.get("review_result"))
                 compatible = VehicleFineStatus.objects.filter(name__iexact=old_name).order_by("pk").first() if old_name else None
                 if event == "protocol":
                     update["internal_protocol_number"] = VehicleFineProtocol.objects.create(fine=fine).number
@@ -2246,7 +2243,10 @@ def fine_edit(request, pk):
                                                     "status": LABELS[update["workflow_state"]],
                                                     "acompanhamento": event_tracking, "evento": event},
                                         reason=form.cleaned_data["reason"])
-                if event == "contact":
+                if event == "notice":
+                    received = form.cleaned_data["received_on"].strftime("%d/%m/%Y")
+                    messages.success(request, f"Notificação salva. Data de recebimento: {received}.")
+                elif event == "contact":
                     messages.success(request, f"Comunicação salva. Protocolo interno: {event_tracking['contact_protocol_number']}.")
                 elif event == "protocol":
                     messages.success(request, f"Protocolo interno gerado: {fine.internal_protocol_number}.")

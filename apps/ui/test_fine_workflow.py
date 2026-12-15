@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.fleet.fine_workflow import A_RESOLVER, EM_ANDAMENTO, PAGAS, deadline_flag, workflow_bucket
-from .fine_workflow import FineWorkflowForm
+from .fine_workflow import FineWorkflowForm, compatibility_status
 
 
 class FineWorkflowTests(SimpleTestCase):
@@ -168,3 +168,21 @@ class FineWorkflowTests(SimpleTestCase):
         self.assertEqual(updated.tracking_updates(communication_number_factory=allocate)["contact_protocol_number"],
                          "MUL-2026-000123")
         allocate.assert_called_once_with()
+
+    def test_notice_and_contact_do_not_require_protocol_keys_or_reset_status(self):
+        self.fine.workflow_state = EM_ANDAMENTO
+        form = self.guided("notice", stage="autuacao", received_on="2026-12-01")
+        self.assertTrue(form.is_valid(), form.errors)
+        update = form.updates()
+        self.assertEqual(update["workflow_state"], EM_ANDAMENTO)
+        self.assertNotIn("protocol_kind", update)
+        self.assertIsNone(compatibility_status("notice", update))
+        self.assertIsNone(compatibility_status("contact", update))
+        self.assertIsNone(compatibility_status("review", update, "unknown"))
+        self.assertEqual(compatibility_status("review", update, "open"), "Pendente")
+
+    def test_legacy_protocol_payment_and_closure_statuses_are_preserved(self):
+        self.assertEqual(compatibility_status("protocol", {"protocol_kind": "recurso"}), "Recurso")
+        self.assertEqual(compatibility_status("protocol", {"protocol_kind": "indicar"}), "Em análise")
+        self.assertEqual(compatibility_status("pay", {}), "Paga")
+        self.assertEqual(compatibility_status("close", {"closure_reason": "cancelada"}), "Cancelada")
