@@ -2236,14 +2236,19 @@ def fine_edit(request, pk):
                 fine.save(update_fields=[*update, "status", "updated_at"])
                 if event == "pay":
                     VehicleFinePaymentEvidence.objects.create(fine=fine, pdf=form.cleaned_data["proof"].read())
+                event_tracking = form.tracking_updates(
+                    communication_number_factory=lambda: VehicleFineProtocol.objects.create(fine=fine).number,
+                )
                 AuditLog.objects.create(user=request.user, module="veículos", action="FLUXO DE MULTA",
                                         entity_type="vehicle_fine", entity_id=fine.pk,
                                         old_values={k: str(v) if v is not None else "" for k, v in before.items()},
                                         new_values={**{k: str(v) if v is not None else "" for k, v in update.items()},
                                                     "status": LABELS[update["workflow_state"]],
-                                                    "acompanhamento": form.tracking_updates(), "evento": event},
+                                                    "acompanhamento": event_tracking, "evento": event},
                                         reason=form.cleaned_data["reason"])
-                if event == "protocol":
+                if event == "contact":
+                    messages.success(request, f"Comunicação salva. Protocolo interno: {event_tracking['contact_protocol_number']}.")
+                elif event == "protocol":
                     messages.success(request, f"Protocolo interno gerado: {fine.internal_protocol_number}.")
                 else:
                     messages.success(request, "Acompanhamento atualizado.")

@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.template.loader import get_template
@@ -152,3 +152,19 @@ class FineWorkflowTests(SimpleTestCase):
         self.assertEqual(form.tracking_updates()["contacted_on"], "2026-12-02")
         self.assertNotIn("indicar_filed_on", form.tracking_updates())
         self.assertNotIn("protocol_kind", form.updates())
+
+    def test_contact_generates_internal_number_once_without_recording_official_filing(self):
+        self.fine.workflow_stage = "autuacao"
+        form = self.guided("contact", contacted_on="2026-12-02")
+        self.assertTrue(form.is_valid(), form.errors)
+        allocate = Mock(return_value="MUL-2026-000123")
+        data = form.tracking_updates(communication_number_factory=allocate)
+        allocate.assert_called_once_with()
+        self.assertEqual(data["contact_protocol_number"], "MUL-2026-000123")
+        self.assertNotIn("indicar_filed_on", data)
+        self.assertNotIn("protocol_kind", form.updates())
+        updated = self.guided("contact", tracking=data, contacted_on="2026-12-03")
+        self.assertTrue(updated.is_valid(), updated.errors)
+        self.assertEqual(updated.tracking_updates(communication_number_factory=allocate)["contact_protocol_number"],
+                         "MUL-2026-000123")
+        allocate.assert_called_once_with()

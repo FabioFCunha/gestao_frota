@@ -127,7 +127,7 @@ class FineWorkflowForm(forms.Form):
             self.add_error("proof", "Use o comprovante apenas para registrar pagamento.")
         return values
 
-    def tracking_updates(self):
+    def tracking_updates(self, communication_number_factory=None):
         v = self.cleaned_data
         op = v["operation"]
         data = dict(self.tracking)
@@ -141,6 +141,8 @@ class FineWorkflowForm(forms.Form):
             keep(("indicated_due", "defense_due") if v["stage"] == "autuacao" else ("appeal_due", "discount_due"))
         elif op == "contact":
             keep(("contacted_on",))
+            if communication_number_factory is not None and not data.get("contact_protocol_number"):
+                data["contact_protocol_number"] = communication_number_factory()
         elif op == "protocol" and v.get("filed_on"):
             data[v["protocol_kind"] + "_filed_on"] = v["filed_on"].isoformat()
             data[v["protocol_kind"] + "_reference"] = v["protocol_ref"]
