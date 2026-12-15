@@ -441,6 +441,16 @@ class VehicleInspection(BaseModel):
 class VehicleFineStatus(NamedModel): pass
 
 class VehicleFine(BaseModel):
+    workflow_state = models.CharField(max_length=20, blank=True, default="")
+    workflow_stage = models.CharField(max_length=16, blank=True, default="", choices=[("", "Documento ainda não confirmado"), ("autuacao", "Notificação de autuação"), ("penalidade", "Notificação de penalidade / multa aplicada")])
+    next_action = models.CharField(max_length=12, blank=True, default="")
+    action_deadline = models.DateField(null=True, blank=True)
+    protocol_kind = models.CharField(max_length=12, blank=True, default="")
+    protocol_reference = models.CharField(max_length=150, blank=True, default="")
+    internal_protocol_number = models.CharField(max_length=32, blank=True, default="")
+    payment_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    payment_on = models.DateField(null=True, blank=True)
+    closure_reason = models.CharField(max_length=16, blank=True, default="")
     vehicle = models.ForeignKey(Vehicle, on_delete=models.PROTECT, related_name="fines")
     auto_number = models.CharField(max_length=50, db_index=True)
     agency = models.CharField(max_length=150)
@@ -453,8 +463,55 @@ class VehicleFine(BaseModel):
     sei_processes = GenericRelation('SEIProcessRelation')
     documents = GenericRelation('DocumentRelation')
 
+    @property
+    def flow_key(self):
+        from .fine_workflow import workflow_bucket
+        return workflow_bucket(self)
+
+    @property
+    def flow_label(self):
+        from .fine_workflow import LABELS
+        return LABELS[self.flow_key]
+
+    @property
+    def action_label(self):
+        from .fine_workflow import ACTIONS, A_RESOLVER
+        if self.flow_key == A_RESOLVER:
+            return dict(ACTIONS).get(self.next_action, "Conferir notificação")
+        return ""
+
+    @property
+    def deadline_alert(self):
+        from .fine_workflow import deadline_flag, A_RESOLVER
+        return deadline_flag(self.action_deadline, timezone.localdate()) if self.flow_key == A_RESOLVER else ""
+
+    @property
+    def protocol_label(self):
+        from .fine_workflow import PROTOCOLS
+        return dict(PROTOCOLS).get(self.protocol_kind, "")
+
+    @property
+    def closure_label(self):
+        from .fine_workflow import CLOSURES
+        return dict(CLOSURES).get(self.closure_reason, "")
+
     class Meta:
         ordering = ["-date", "-created_at"]
+
+
+class VehicleFineProtocol(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    fine = models.ForeignKey(VehicleFine, on_delete=models.CASCADE, related_name="internal_protocols")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def number(self):
+        return f"MUL-{timezone.localtime(self.created_at).year}-{self.pk:06d}"
+
+
+class VehicleFinePaymentEvidence(models.Model):
+    fine = models.OneToOneField(VehicleFine, primary_key=True, on_delete=models.CASCADE, related_name="payment_evidence")
+    pdf = models.BinaryField()
 
 
 class MaintenanceStatus(NamedModel): pass

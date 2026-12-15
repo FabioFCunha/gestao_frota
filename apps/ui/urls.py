@@ -32,6 +32,7 @@ urlpatterns = [
     path("multas/", fine_list, name="fine_list"),
     path("multas/nova/", views.fine_create, name="fine_create"),
     path("multas/<uuid:pk>/editar/", views.fine_edit, name="fine_edit"),
+    path("multas/<uuid:pk>/comprovante/", views.fine_payment_proof, name="fine_payment_proof"),
     path("multas/<uuid:pk>/editar-dados/", views.fine_full_edit, name="fine_full_edit"),
     path("ordens-saida/", views.exit_order_list, name="exit_order_list"),
     path("ordens-saida/nova/", views.exit_order_create, name="exit_order_create"),

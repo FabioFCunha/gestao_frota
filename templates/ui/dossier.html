@@ -271,7 +271,7 @@
         <div class="panel-title">
             <div><h3>⚑ Multas</h3>{% if fines %}<small>Clique no auto para ver os detalhes.</small>{% endif %}</div>
             {% if vehicle.active %}{% if perms.fleet.add_vehiclefine or request.user.is_system_creator %}
-            <a class="primary-action" href="{% url 'fine_create' %}?vehicle={{ vehicle.id }}">Nova multa</a>
+            <a class="primary-action" href="{% url 'fine_create' %}?vehicle={{ vehicle.id }}">Cadastrar infração</a>
             {% endif %}{% endif %}
         </div>
         {% if fines %}
@@ -284,7 +284,7 @@
                     <td><button type="button" class="secondary-action" data-dossier-fine-id="{{ f.id }}" data-dossier-fine-title="Auto {{ f.auto_number }}" aria-haspopup="dialog" popovertarget="dossier-fine-detail-{{ f.id }}">{{ f.auto_number }}</button></td>
                     <td>{{ f.agency|default:"Não informado" }}</td>
                     <td>{{ f.infraction_type_label|default:"Não informado" }}</td>
-                    <td><span class="tag">{{ f.status.name }}</span></td>
+                    <td><span class="tag">{{ f.flow_label }}</span></td>
                     <td class="fine-date">{{ f.date|date:"d/m/Y" }}</td>
                 </tr>
             {% endfor %}
@@ -299,7 +299,12 @@
             </div>
             <dl class="dossier-fine-details">
                 <div><dt>Placa atual</dt><dd>{% for p in current_plates %}{{ p.plate }}{% empty %}Não informada{% endfor %}</dd></div>
-                <div><dt>Situação</dt><dd><span class="tag">{{ f.status.name }}</span></dd></div>
+                <div><dt>Situação</dt><dd><span class="tag">{{ f.flow_label }}</span></dd></div>
+                <div><dt>Documento</dt><dd>{{ f.get_workflow_stage_display }}</dd></div>
+                {% if f.action_label %}<div><dt>Próxima ação</dt><dd>{{ f.action_label }}</dd></div><div><dt>Prazo da ação</dt><dd>{{ f.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if f.action_deadline and f.deadline_alert %} · {{ f.deadline_alert }}{% endif %}</dd></div>{% endif %}
+                {% if f.protocol_label %}<div><dt>Protocolo</dt><dd>{{ f.protocol_label }}{% if f.internal_protocol_number %}<br><strong>Protocolo interno:</strong> {{ f.internal_protocol_number }}{% endif %}{% if f.protocol_reference %}<br><strong>Protocolo do órgão:</strong> {{ f.protocol_reference }}{% endif %}</dd></div>{% endif %}
+                {% if f.closure_label %}<div><dt>Encerramento</dt><dd>{{ f.closure_label }}</dd></div>{% endif %}
+                {% if f.payment_on %}<div><dt>Pagamento</dt><dd>R$ {{ f.payment_amount|floatformat:"2g" }} · {{ f.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' f.pk %}">Baixar comprovante</a></dd></div>{% endif %}
                 <div><dt>Órgão autuador</dt><dd>{{ f.agency|default:"Não informado" }}</dd></div>
                 <div><dt>Data e hora da infração</dt><dd>{{ f.date|date:"d/m/Y H:i" }}</dd></div>
                 <div class="full"><dt>Tipo de autuação</dt><dd>{{ f.infraction_type_label|default:"Não informado" }}</dd></div>
@@ -310,7 +315,7 @@
             {% if perms.fleet.change_vehiclefine or request.user.is_system_creator %}
             <div class="dossier-fine-details-actions">
                 <a class="secondary-action" href="{% url 'fine_full_edit' f.id %}">Editar dados</a>
-                <a class="primary-action" href="{% url 'fine_edit' f.id %}">Mudar situação</a>
+                <a class="primary-action" href="{% url 'fine_edit' f.id %}">Acompanhar auto</a>
             </div>
             {% endif %}
         </div>

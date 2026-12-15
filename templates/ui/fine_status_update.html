@@ -1,57 +1,190 @@
 {% extends 'ui/base.html' %}
-{% block title %}Mudar situação | Gestão de Frotas{% endblock %}
-{% block heading %}Mudar situação da multa{% endblock %}
+{% block title %}Acompanhar auto | Gestão de Frotas{% endblock %}
+{% block heading %}Acompanhar auto{% endblock %}
 {% block content %}
 <style>
-.fc{--ink:#102341;--muted:#50627b;--line:#dbe6f2;display:grid;gap:18px;color:var(--ink);max-width:1150px}.fc h2,.fc h3,.fc p{margin:0}
+.fc{--ink:#102341;--muted:#50627b;--line:#dbe6f2;display:grid;gap:24px;color:var(--ink);width:100%;max-width:1150px;margin-block-start:24px;min-width:0;isolation:isolate}.fc h2,.fc h3,.fc p{margin:0}
 .fc .fc-head{display:flex;justify-content:space-between;align-items:start;gap:14px;flex-wrap:wrap;padding:18px;border:1px solid #cedeef;border-radius:16px;background:#eaf3ff}
-.fc small{font-size:.875rem;color:var(--muted)}.fc h2{font-size:clamp(1.45rem,3vw,2rem)}.fc h3{font-size:1.12rem}
-.fc .fc-grid{display:grid;gap:16px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
-.fc .fc-panel{background:white;border:1px solid var(--line);padding:18px;border-radius:16px;min-width:0}
-.fc .fc-current,.fc .fc-next{display:grid;gap:7px;padding:13px;border-radius:12px;margin-top:12px;background:#f1f5fa}
-.fc .fc-next{background:#eaf3ff}.fc .fc-form{display:grid;gap:12px}
-.fc .fc-form label{display:block;font-weight:650;margin-bottom:5px}.fc .fc-form select,.fc .fc-form textarea{width:100%;max-width:100%;box-sizing:border-box;border:1px solid #b6c9df;padding:10px;border-radius:8px;color:var(--ink);background:#fff;font:inherit}
+.fc .fc-head>div{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}.fc .fc-head>a{flex:0 0 auto}.fc small{font-size:.875rem;color:var(--muted)}.fc h2{font-size:clamp(1.45rem,3vw,2rem)}.fc h3{font-size:1.12rem}
+.fc .fc-grid{display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));align-items:start}
+.fc .fc-panel{display:grid;align-content:start;gap:18px;background:#fff;border:1px solid var(--line);padding:clamp(16px,2vw,24px);border-radius:16px;min-width:0}
+.fc .fc-panel h3{line-height:1.35}
+.fc .fc-current,.fc .fc-next{display:grid;gap:8px;padding:14px;border-radius:12px;background:#f1f5fa;min-width:0}
+.fc .fc-next{background:#eaf3ff}
+.fc .fc-summary{display:grid;gap:8px;font-size:.95rem;line-height:1.55;overflow-wrap:anywhere}
+.fc .fc-form{display:grid;gap:18px;min-width:0}
+.fc .fc-form [data-event]:not([hidden]){display:grid;gap:16px}
+.fc .fc-form .fc-field{display:grid;gap:8px;min-width:0}
+.fc .fc-form label{display:block;font-weight:650;margin:0;line-height:1.35}
+.fc .fc-form select,.fc .fc-form textarea,.fc .fc-form input:not([type=hidden]){width:100%;max-width:100%;box-sizing:border-box;border:1px solid #b6c9df;padding:10px 12px;border-radius:8px;color:var(--ink);background:#fff;font:inherit}
+.fc .fc-form select,.fc .fc-form input:not([type=hidden]){min-height:44px}
+.fc .fc-form .fc-help,.fc .fc-form .helptext{display:block;margin:0;color:var(--muted);font-size:.875rem;line-height:1.5;overflow-wrap:anywhere}
 .fc .fc-history{list-style:none;margin:10px 0 0;padding:0}.fc .fc-history li{display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--line)}
-.fc .fc-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.fc .fc-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:4px}
 .fc .errorlist{color:#9d1932;margin:0 0 6px;padding-left:20px}
-@media(max-width:800px){.fc .fc-grid{grid-template-columns:1fr}}
+@media(max-width:480px){.fc{margin-block-start:16px;gap:16px}.fc .fc-grid{gap:16px}.fc .fc-head>a{flex:1 1 100%;text-align:center}.fc .fc-actions>*{flex:1 1 auto;text-align:center}}
+
+.fc [hidden]{display:none!important}
+.fc .stepbar{display:flex;gap:8px;flex-wrap:wrap;padding:7px;background:#eef3fb;border-radius:12px}
+.fc .stepbar button{flex:1 1 170px;min-height:46px;border:1px solid #c3d5ec;border-radius:8px;background:#fff;color:#183e70;padding:8px;font:inherit;font-weight:700}
+.fc .stepbar button[aria-pressed=true]{background:#1e53a0;color:#fff}
+.fc .fc-deadlines{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px}
+.fc .fc-deadline{border:1px solid #dce6f1;border-radius:10px;background:#fff;padding:12px;display:grid;gap:5px}
+.fc .fc-deadline strong{font-size:1.15rem}
+.fc .fc-warn{color:#744410;font-weight:700}
+.fc .action-box{border-left:4px solid #285db0}
+.fc .fc-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px}
+.fc-dialog{width:min(100% - 28px,1120px);max-height:94dvh;max-width:none;padding:24px;border:1px solid #dbe6f2;border-radius:16px;overflow:auto;background:#f8faff}
+.fc-dialog::backdrop{background:#112945a0}
+.fc-dialog .fc{margin:0;max-width:none}
 </style>
+<dialog id="fine-follow-dialog" class="fc-dialog" aria-labelledby="fine-follow-title" open>
 <div class="fc">
     <div class="fc-head">
-        <div><small>Infrações da frota · {{ fine.agency|default:"Órgão não informado" }}</small><h2>Auto {{ fine.auto_number }}</h2>
+        <div><small>Infrações da frota · {{ fine.agency|default:"Órgão não informado" }}</small><h2 id="fine-follow-title">Acompanhar auto · {{ fine.auto_number }}</h2>
         <p>Registrado em {{ fine.date|date:"d/m/Y" }}{% if fine.amount is not None %} · R$ {{ fine.amount|floatformat:"2g" }}{% endif %}</p></div>
         <a href="{{ return_url }}" class="secondary-action">Voltar à lista</a>
     </div>
+    {% for message in messages %}{% if message.level_tag == "success" %}
+    <div role="status" style="padding:12px 16px;border:1px solid #a9d4ba;border-radius:10px;background:#edf9f1;color:#174b32;font-weight:700;">{{ message }}</div>
+    {% endif %}{% endfor %}
+    {% if deadlines and not finished %}
+    <div class="fc-deadlines" aria-label="Prazos do auto">
+        {% for name, day, flag in deadlines %}
+            <div class="fc-deadline"><small>{{ name }}</small><strong>{{ day|date:"d/m/Y" }}</strong>
+            {% if flag %}<small{% if flag == "Prazo vencido" %} class="fc-warn"{% endif %}>{{ flag }}</small>{% endif %}</div>
+        {% endfor %}
+    </div>
+    {% endif %}
     <div class="fc-grid">
         <section class="fc-panel">
-            <h3>Atualizar situação</h3>
-            <div class="fc-current"><small>Situação atual</small><strong>{{ old_status.name }}</strong></div>
-            <form method="post" class="fc-form">
+            <h3>Acompanhamento do auto</h3>
+            <div class="fc-current action-box"><small>Situação atual</small><strong>{% if payment_finalized %}Finalizado{% else %}{{ fine.flow_label }}{% endif %}</strong>
+            {% if payment_finalized %}<p>Pagamento registrado. Este auto está disponível apenas para consulta.</p>{% endif %}</div>
+            <div class="fc-summary">
+            {% if tracking.indicar_filed_on %}<p><b>Indicação protocolada em:</b> {{ tracking.indicar_filed_on|date:"d/m/Y" }} · {{ tracking.indicar_reference }}{% if tracking.indicar_driver_name %}<br><b>Condutor indicado:</b> {{ tracking.indicar_driver_name }}{% endif %}</p>{% endif %}
+            {% if tracking.planned_driver_name and not tracking.indicar_filed_on %}<p><b>Motorista previsto para indicação:</b> {{ tracking.planned_driver_name }}</p>{% endif %}
+            {% if tracking.defesa_filed_on %}<p><b>Defesa protocolada em:</b> {{ tracking.defesa_filed_on|date:"d/m/Y" }} · {{ tracking.defesa_reference }}</p>{% endif %}
+            {% if tracking.recurso_filed_on %}<p><b>Recurso protocolado em:</b> {{ tracking.recurso_filed_on|date:"d/m/Y" }} · {{ tracking.recurso_reference }}</p>{% endif %}
+            {% if tracking.reviewed_on %}<p><b>Multa conferida em:</b> {{ tracking.reviewed_on|date:"d/m/Y" }} · {% if tracking.review_result == "open" %}Penalidade em aberto{% else %}Situação não confirmada{% endif %}</p>{% endif %}
+            {% if tracking.nic_reference %}<p><b>Número do auto NIC:</b> {{ tracking.nic_reference }}</p>{% endif %}
+            {% if fine.protocol_label %}<p><b>Protocolo:</b> {{ fine.protocol_label }}{% if fine.internal_protocol_number %}<br><strong>Protocolo interno:</strong> {{ fine.internal_protocol_number }}{% endif %}{% if fine.protocol_reference %}<br><strong>Protocolo do órgão:</strong> {{ fine.protocol_reference }}{% endif %}</p>{% endif %}
+            {% if fine.closure_label %}<p><b>Motivo:</b> {{ fine.closure_label }}</p>{% endif %}
+            {% if fine.payment_on %}<p><b>Pagamento:</b> R$ {{ fine.payment_amount|floatformat:"2g" }} · {{ fine.payment_on|date:"d/m/Y" }}{% if has_payment_proof %}<br><a href="{% url 'fine_payment_proof' fine.pk %}">Baixar comprovante</a>{% endif %}</p>{% endif %}
+            </div>
+            {% if not finished %}
+            <form method="post" enctype="multipart/form-data" class="fc-form">
                 {% csrf_token %}{{ form.baseline }}
                 <input type="hidden" name="voltar" value="{{ return_url }}">
                 {{ form.non_field_errors }}{{ form.baseline.errors }}
-                <div class="fc-next">
-                    <label for="{{ form.status.id_for_label }}">Nova situação</label>
-                    {{ form.status }}{{ form.status.errors }}
+                <div class="stepbar" aria-label="Etapas do acompanhamento" hidden>
+                    <button type="button" data-op="notice">1. Notificação</button>
+                    <button type="button" data-op="{% if registered_driver_name %}contact{% else %}identify{% endif %}">2. Condutor</button>
+                    <button type="button" data-op="pay">3. Recurso e pagamento</button>
+                    <button type="button" data-op="review">Conferir multa antiga</button>
                 </div>
-                <div>
-                    <label for="{{ form.reason.id_for_label }}">Motivo ou referência</label>
-                    {{ form.reason }}{{ form.reason.errors }}
-                    <small>Será registrado no histórico da multa, sem alterar as observações da autuação.</small>
+                <div class="fc-next fc-field">{{ form.operation.as_field_group }}</div>
+                <div class="fc-field" data-fields="notice plan">{{ form.stage.as_field_group }}</div>
+                <div data-event="notice">
+                    <div class="fc-field">{{ form.received_on.as_field_group }}</div>
+                    <div class="fc-pair" data-stage="autuacao"><div class="fc-field">{{ form.indicated_due.as_field_group }}</div><div class="fc-field">{{ form.defense_due.as_field_group }}</div></div>
+                    <div class="fc-pair" data-stage="penalidade"><div class="fc-field">{{ form.appeal_due.as_field_group }}</div><div class="fc-field">{{ form.discount_due.as_field_group }}</div></div>
+                    <p class="fc-help">Informe apenas os prazos que constam na notificação.</p>
                 </div>
-                <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit">Salvar nova situação</button></div>
+                <div data-event="contact">
+                    {% if registered_driver_name %}
+                        <div class="fc-current"><small>Motorista da comunicação</small><strong>{{ registered_driver_name }}</strong></div>
+                        <div class="fc-field">{{ form.contacted_on.as_field_group }}</div>
+                        <p class="fc-help">O Transfrota gera o protocolo interno ao salvar. Isso não registra o envio ao órgão.</p>
+                    {% else %}
+                        <p>Primeiro use <strong>Registrar condutor no Transfrota</strong> em “O que deseja registrar?”. Depois volte para salvar a comunicação.</p>
+                    {% endif %}
+                </div>
+                <div data-event="identify"><p>Registre quem dirigia para o histórico da frota. Não é preciso informar notificação, prazo nem protocolo do órgão.</p></div>
+                <div data-event="review">
+                    <p>Use este atalho quando os prazos de indicação ou recurso já passaram. Isso não registra comunicação retroativa nem encerra a multa.</p>
+                    <div class="fc-pair"><div class="fc-field">{{ form.reviewed_on.as_field_group }}</div><div class="fc-field">{{ form.review_result.as_field_group }}</div></div>
+                    <div class="fc-field">{{ form.nic_reference.as_field_group }}</div>
+                    <p class="fc-help">Se já foi paga, escolha “Registrar pagamento”. Use “Encerrar sem pagamento” apenas se o órgão confirmou o encerramento.</p>
+                </div>
+                <div data-event="plan"><div class="fc-field">{{ form.next_action.as_field_group }}</div><div class="fc-field">{{ form.deadline.as_field_group }}</div></div>
+                <div data-event="protocol"><div class="fc-field">{{ form.protocol_kind.as_field_group }}</div><div class="fc-pair"><div class="fc-field">{{ form.filed_on.as_field_group }}</div><div class="fc-field">{{ form.protocol_ref.as_field_group }}</div></div><p class="fc-help">Informe o protocolo do órgão. O Transfrota gera seu próprio número ao salvar e não envia nada ao órgão.</p></div>
+                <div class="fc-field" id="follow-driver"><label for="{{ form.indicated_driver.id_for_label }}" id="follow-driver-label">Motorista a indicar</label>{{ form.indicated_driver.errors }}{{ form.indicated_driver }}<p class="fc-help">A seleção fica registrada no auto e não altera o vínculo do motorista com a viatura.</p></div>
+                <div data-event="pay"><div class="fc-pair"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div></div><div class="fc-field">{{ form.proof.as_field_group }}</div><p class="fc-help">Ao salvar o pagamento, o auto será finalizado e não poderá mais ser editado.</p></div>
+                <div data-event="close"><div class="fc-field">{{ form.closure.as_field_group }}</div><p class="fc-help">O documento recebido permanece como está. Registre a decisão do órgão em uma frase curta; não é preciso inventar um protocolo.</p></div>
+                <div class="fc-field"><label for="{{ form.reason.id_for_label }}" id="follow-reason-label">Observação (opcional)</label>{{ form.reason.errors }}{{ form.reason }}</div>
+                <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit" id="follow-submit">Salvar acompanhamento</button></div>
             </form>
+            {% endif %}
         </section>
         <section class="fc-panel">
-            <h3>Histórico de situações</h3>
+            <h3>Histórico do acompanhamento</h3>
             <ol class="fc-history">
             {% for entry in history %}
-                <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.old_values.status|default:"Não informada" }} para {{ entry.new_values.status|default:"Não informada" }}</strong><p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
+                <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.movement_title }}</strong>{% for label, value in entry.movement_details %}<p>{{ label }}: {{ value }}</p>{% endfor %}{% if entry.new_values.evento == "identify" %}<p>Condutor registrado no Transfrota: {{ entry.new_values.acompanhamento.identified_driver_name }}</p>{% endif %}{% if entry.new_values.evento == "contact" and entry.new_values.acompanhamento.contact_protocol_number %}<p>Protocolo interno da comunicação: {{ entry.new_values.acompanhamento.contact_protocol_number }}</p>{% endif %}{% if entry.new_values.internal_protocol_number %}<p>Protocolo interno: {{ entry.new_values.internal_protocol_number }}{% if entry.new_values.protocol_reference %}<br>Protocolo do órgão: {{ entry.new_values.protocol_reference }}{% endif %}</p>{% endif %}<p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
             {% empty %}
-                <li><p>Nenhuma alteração de situação registrada.</p></li>
+                <li><p>Nenhuma ação registrada no novo acompanhamento.</p></li>
             {% endfor %}
             </ol>
         </section>
     </div>
 </div>
+</dialog>
+<script>
+(() => {
+    const dialog = document.getElementById("fine-follow-dialog");
+    if (dialog.showModal) {
+        dialog.removeAttribute("open");
+        dialog.showModal();
+        dialog.addEventListener("cancel", event => {
+            event.preventDefault();
+            location.assign(dialog.querySelector("a").href);
+        });
+    }
+    const op = document.getElementById("id_operation");
+    if (!op) return;
+    const stage = document.getElementById("id_stage");
+    const tabs = dialog.querySelector(".stepbar");
+    const buttons = [...tabs.querySelectorAll("button")];
+    const sections = dialog.querySelectorAll("[data-event], [data-fields], [data-stage]");
+    const update = () => {
+        sections.forEach(section => {
+            const visible = section.dataset.stage ? op.value === "notice" && stage.value === section.dataset.stage
+                : section.dataset.fields ? section.dataset.fields.split(" ").includes(op.value)
+                : section.dataset.event === op.value;
+            section.hidden = !visible;
+            section.querySelectorAll("input,select,textarea").forEach(field => field.disabled = !visible);
+        });
+        const isIndication = op.value === "identify" || (op.value === "protocol" && document.getElementById("id_protocol_kind").value === "indicar")
+            || (op.value === "plan" && document.getElementById("id_next_action").value === "indicar");
+        const driver = document.getElementById("id_indicated_driver");
+        document.getElementById("follow-driver").hidden = !isIndication;
+        driver.disabled = !isIndication;
+        document.getElementById("follow-driver-label").textContent = op.value === "identify" ? "Condutor que dirigia" : "Motorista a indicar";
+        document.getElementById("follow-submit").disabled = op.value === "contact" && !document.getElementById("id_contacted_on");
+        document.getElementById("follow-submit").textContent = op.value === "contact" ? "Salvar comunicação" : op.value === "identify" ? "Salvar condutor" : "Salvar acompanhamento";
+        buttons.forEach(button => {
+            const group = {contact:["contact","identify"], identify:["contact","identify"], pay:["pay","close"], notice:["notice","plan"], review:["review"]};
+            const protocolKind = document.getElementById("id_protocol_kind").value;
+            const selected = op.value === "protocol" ? (protocolKind === "recurso" ? button.dataset.op === "pay" : ["contact", "identify"].includes(button.dataset.op)) : group[button.dataset.op].includes(op.value);
+            button.setAttribute("aria-pressed", String(selected));
+        });
+        document.getElementById("follow-reason-label").textContent = op.value === "close" ? "Referência da decisão" : "Observação (opcional)";
+    };
+    tabs.hidden = false;
+    buttons.forEach(button => button.addEventListener("click", () => {
+        op.value = button.dataset.op;
+        update();
+        op.focus();
+    }));
+    const noticeDate = document.getElementById("id_received_on");
+    let lastStage = stage.value;
+    stage.addEventListener("change", () => {
+        if (op.value === "notice" && stage.value !== lastStage) noticeDate.value = "";
+        lastStage = stage.value;
+    });
+    dialog.addEventListener("change", update);
+    update();
+})();
+</script>
 {% endblock %}
