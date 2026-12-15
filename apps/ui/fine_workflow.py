@@ -53,6 +53,40 @@ def history_movement_title(previous, current):
     return "Movimentação sem tipo registrado"
 
 
+def history_movement_details(current):
+    current = current or {}
+    tracking = current.get("acompanhamento") or {}
+    event = current.get("evento")
+    details = []
+
+    def add_date(label, value):
+        if value:
+            try:
+                details.append((label, date.fromisoformat(value).strftime("%d/%m/%Y")))
+            except (TypeError, ValueError):
+                pass
+
+    if event == "notice":
+        stage = current.get("workflow_stage")
+        if stage in {"autuacao", "penalidade"}:
+            add_date("Recebida em", tracking.get(stage + "_received_on"))
+            fields = (("Prazo para indicar condutor", "indicated_due"), ("Prazo da defesa prévia", "defense_due")) if stage == "autuacao" else (("Prazo do recurso", "appeal_due"), ("Prazo do desconto", "discount_due"))
+            for label, key in fields:
+                add_date(label, tracking.get(key))
+    elif event == "contact":
+        add_date("Motorista comunicado em", tracking.get("contacted_on"))
+        if tracking.get("contact_driver_name"):
+            details.append(("Motorista", tracking["contact_driver_name"]))
+    elif event == "plan":
+        action = dict(ACTIONS).get(current.get("next_action"))
+        if action:
+            details.append(("Próxima ação", action))
+        add_date("Prazo", current.get("action_deadline"))
+    elif event == "pay":
+        add_date("Pago em", current.get("payment_on"))
+    return details
+
+
 class IndicatedDriverField(forms.ModelChoiceField):
     def label_from_instance(self, driver):
         return driver.name if driver.active else f"{driver.name} (inativo)"
@@ -90,7 +124,7 @@ class FineWorkflowForm(forms.Form):
     protocol_ref = forms.CharField(label="Protocolo do órgão (opcional)", max_length=150, required=False)
     paid_amount = forms.DecimalField(label="Valor efetivamente pago (R$)", max_digits=10, decimal_places=2, min_value=Decimal("0.01"), required=False)
     paid_on = forms.DateField(label="Data do pagamento", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
-    proof = forms.FileField(label="Comprovante em PDF (até 5 MB)", required=False, widget=forms.ClearableFileInput(attrs={"accept": ".pdf,application/pdf"}))
+    proof = forms.FileField(label="Comprovante em PDF (opcional, até 5 MB)", required=False, widget=forms.ClearableFileInput(attrs={"accept": ".pdf,application/pdf"}))
     closure = forms.ChoiceField(label="Motivo do encerramento", choices=[("", "Selecione")] + CLOSURES, required=False)
     reason = forms.CharField(label="Observação ou referência", max_length=500, required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
@@ -149,7 +183,7 @@ class FineWorkflowForm(forms.Form):
             "identify": ("indicated_driver",),
             "review": ("reviewed_on", "review_result"),
             "protocol": ("protocol_kind", "filed_on", "protocol_ref") if self.guided else ("protocol_kind",),
-            "pay": ("paid_amount", "paid_on", "proof"),
+            "pay": ("paid_amount", "paid_on"),
             "close": ("closure", "reason"),
         }
         if self.guided and op == "protocol" and values.get("protocol_kind") == "indicar" and not values.get("indicated_driver"):
@@ -180,7 +214,7 @@ class FineWorkflowForm(forms.Form):
         if op == "pay":
             if values.get("paid_on") and values["paid_on"] > timezone.localdate():
                 self.add_error("paid_on", "A data do pagamento ainda não ocorreu.")
-            # Um comprovante confirma a obrigação financeira, mesmo sem documento antigo cadastrado.
+            # O pagamento registrado conclui o auto mesmo sem documento antigo cadastrado.
             values["stage"] = "penalidade"
         if values.get("proof") and op != "pay":
             self.add_error("proof", "Use o comprovante apenas para registrar pagamento.")

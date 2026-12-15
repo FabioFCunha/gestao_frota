@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.fleet.fine_workflow import A_RESOLVER, EM_ANDAMENTO, PAGAS, deadline_flag, workflow_bucket
-from .fine_workflow import FineWorkflowForm, compatibility_status, history_movement_title
+from .fine_workflow import FineWorkflowForm, compatibility_status, history_movement_details, history_movement_title
 
 
 class FineWorkflowTests(SimpleTestCase):
@@ -42,9 +42,13 @@ class FineWorkflowTests(SimpleTestCase):
         self.assertIsNone(form.updates()["action_deadline"])
         self.assertEqual(form.updates()["protocol_reference"], "")
 
-    def test_paid_needs_proof_actual_value_and_date(self):
+    def test_paid_requires_value_and_date_but_proof_is_optional(self):
         kwargs = {"paid_amount": "90.00", "paid_on": timezone.localdate().isoformat()}
-        self.assertIn("proof", self.form("pay", **kwargs).errors)
+        no_proof = self.form("pay", **kwargs)
+        self.assertTrue(no_proof.is_valid(), no_proof.errors)
+        self.assertEqual(no_proof.updates()["workflow_state"], PAGAS)
+        self.assertIn("paid_amount", self.form("pay", paid_on=kwargs["paid_on"]).errors)
+        self.assertIn("paid_on", self.form("pay", paid_amount="90.00").errors)
         wrong = SimpleUploadedFile("false.pdf", b"invalid", content_type="application/pdf")
         self.assertIn("proof", self.form("pay", proof=wrong, **kwargs).errors)
         pdf = SimpleUploadedFile("proof.pdf", b"%PDF-1.7 test sample", content_type="application/pdf")
@@ -60,6 +64,7 @@ class FineWorkflowTests(SimpleTestCase):
     def test_closed_auto_cannot_be_overwritten(self):
         self.fine.workflow_state = PAGAS
         self.assertFalse(self.form("plan", next_action="triagem").is_valid())
+        self.assertFalse(self.form("pay", paid_amount="90.00", paid_on=timezone.localdate().isoformat()).is_valid())
 
     def test_deadline_alerts(self):
         today = date(2026, 12, 15)
@@ -251,3 +256,12 @@ class FineHistoryMovementTests(SimpleTestCase):
                          "Movimentação sem tipo registrado")
         self.assertEqual(history_movement_title({"status": "A resolver"}, {"status": "Paga"}),
                          "Situação alterada: A resolver → Paga")
+
+    def test_dates_removed_from_summary_remain_attached_to_their_events(self):
+        tracking = {"autuacao_received_on": "2026-04-01", "indicated_due": "2026-04-23",
+                    "contacted_on": "2026-04-25", "contact_driver_name": "Condutor de teste"}
+        self.assertEqual(history_movement_details({
+            "evento": "notice", "workflow_stage": "autuacao", "acompanhamento": tracking,
+        }), [("Recebida em", "01/04/2026"), ("Prazo para indicar condutor", "23/04/2026")])
+        self.assertEqual(history_movement_details({"evento": "contact", "acompanhamento": tracking}),
+                         [("Motorista comunicado em", "25/04/2026"), ("Motorista", "Condutor de teste")])

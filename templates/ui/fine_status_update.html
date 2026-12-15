@@ -48,7 +48,7 @@
     {% for message in messages %}{% if message.level_tag == "success" %}
     <div role="status" style="padding:12px 16px;border:1px solid #a9d4ba;border-radius:10px;background:#edf9f1;color:#174b32;font-weight:700;">{{ message }}</div>
     {% endif %}{% endfor %}
-    {% if deadlines %}
+    {% if deadlines and not finished %}
     <div class="fc-deadlines" aria-label="Prazos do auto">
         {% for name, day, flag in deadlines %}
             <div class="fc-deadline"><small>{{ name }}</small><strong>{{ day|date:"d/m/Y" }}</strong>
@@ -59,15 +59,9 @@
     <div class="fc-grid">
         <section class="fc-panel">
             <h3>Acompanhamento do auto</h3>
-            <div class="fc-current action-box"><small>Situação atual</small><strong>{{ fine.flow_label }}</strong>
-            {% if tracking.review_result == "open" and not finished %}<p>Próxima ação: consultar a guia atualizada e providenciar o pagamento.</p>{% endif %}</div>
+            <div class="fc-current action-box"><small>Situação atual</small><strong>{% if payment_finalized %}Finalizado{% else %}{{ fine.flow_label }}{% endif %}</strong>
+            {% if payment_finalized %}<p>Pagamento registrado. Este auto está disponível apenas para consulta.</p>{% endif %}</div>
             <div class="fc-summary">
-            <p><b>Documento:</b> {{ fine.get_workflow_stage_display }}</p>
-            {% if fine.action_label %}<p><b>Próxima ação:</b> {{ fine.action_label }}<br><b>Prazo:</b> {{ fine.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if fine.action_deadline and fine.deadline_alert %} · {{ fine.deadline_alert }}{% endif %}</p>{% endif %}
-            {% if tracking.autuacao_received_on %}<p><b>Autuação recebida em:</b> {{ tracking.autuacao_received_on|date:"d/m/Y" }}</p>{% endif %}
-            {% if tracking.penalidade_received_on %}<p><b>Penalidade recebida em:</b> {{ tracking.penalidade_received_on|date:"d/m/Y" }}</p>{% endif %}
-            {% if tracking.identified_driver_name %}<p><b>Condutor registrado no Transfrota:</b> {{ tracking.identified_driver_name }}</p>{% endif %}
-            {% if tracking.contacted_on %}<p><b>Motorista comunicado em:</b> {{ tracking.contacted_on|date:"d/m/Y" }}{% if tracking.contact_driver_name %} · {{ tracking.contact_driver_name }}{% endif %}{% if tracking.contact_protocol_number %}<br><b>Protocolo interno da comunicação:</b> {{ tracking.contact_protocol_number }}{% endif %}</p>{% endif %}
             {% if tracking.indicar_filed_on %}<p><b>Indicação protocolada em:</b> {{ tracking.indicar_filed_on|date:"d/m/Y" }} · {{ tracking.indicar_reference }}{% if tracking.indicar_driver_name %}<br><b>Condutor indicado:</b> {{ tracking.indicar_driver_name }}{% endif %}</p>{% endif %}
             {% if tracking.planned_driver_name and not tracking.indicar_filed_on %}<p><b>Motorista previsto para indicação:</b> {{ tracking.planned_driver_name }}</p>{% endif %}
             {% if tracking.defesa_filed_on %}<p><b>Defesa protocolada em:</b> {{ tracking.defesa_filed_on|date:"d/m/Y" }} · {{ tracking.defesa_reference }}</p>{% endif %}
@@ -76,7 +70,7 @@
             {% if tracking.nic_reference %}<p><b>Número do auto NIC:</b> {{ tracking.nic_reference }}</p>{% endif %}
             {% if fine.protocol_label %}<p><b>Protocolo:</b> {{ fine.protocol_label }}{% if fine.internal_protocol_number %}<br><strong>Protocolo interno:</strong> {{ fine.internal_protocol_number }}{% endif %}{% if fine.protocol_reference %}<br><strong>Protocolo do órgão:</strong> {{ fine.protocol_reference }}{% endif %}</p>{% endif %}
             {% if fine.closure_label %}<p><b>Motivo:</b> {{ fine.closure_label }}</p>{% endif %}
-            {% if fine.payment_on %}<p><b>Pagamento:</b> R$ {{ fine.payment_amount|floatformat:"2g" }} · {{ fine.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' fine.pk %}">Baixar comprovante</a></p>{% endif %}
+            {% if fine.payment_on %}<p><b>Pagamento:</b> R$ {{ fine.payment_amount|floatformat:"2g" }} · {{ fine.payment_on|date:"d/m/Y" }}{% if has_payment_proof %}<br><a href="{% url 'fine_payment_proof' fine.pk %}">Baixar comprovante</a>{% endif %}</p>{% endif %}
             </div>
             {% if not finished %}
             <form method="post" enctype="multipart/form-data" class="fc-form">
@@ -116,7 +110,7 @@
                 <div data-event="plan"><div class="fc-field">{{ form.next_action.as_field_group }}</div><div class="fc-field">{{ form.deadline.as_field_group }}</div></div>
                 <div data-event="protocol"><div class="fc-field">{{ form.protocol_kind.as_field_group }}</div><div class="fc-pair"><div class="fc-field">{{ form.filed_on.as_field_group }}</div><div class="fc-field">{{ form.protocol_ref.as_field_group }}</div></div><p class="fc-help">Informe o protocolo do órgão. O Transfrota gera seu próprio número ao salvar e não envia nada ao órgão.</p></div>
                 <div class="fc-field" id="follow-driver"><label for="{{ form.indicated_driver.id_for_label }}" id="follow-driver-label">Motorista a indicar</label>{{ form.indicated_driver.errors }}{{ form.indicated_driver }}<p class="fc-help">A seleção fica registrada no auto e não altera o vínculo do motorista com a viatura.</p></div>
-                <div data-event="pay"><div class="fc-pair"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div></div><div class="fc-field">{{ form.proof.as_field_group }}</div></div>
+                <div data-event="pay"><div class="fc-pair"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div></div><div class="fc-field">{{ form.proof.as_field_group }}</div><p class="fc-help">Ao salvar o pagamento, o auto será finalizado e não poderá mais ser editado.</p></div>
                 <div data-event="close"><div class="fc-field">{{ form.closure.as_field_group }}</div><p class="fc-help">O documento recebido permanece como está. Registre a decisão do órgão em uma frase curta; não é preciso inventar um protocolo.</p></div>
                 <div class="fc-field"><label for="{{ form.reason.id_for_label }}" id="follow-reason-label">Observação (opcional)</label>{{ form.reason.errors }}{{ form.reason }}</div>
                 <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit" id="follow-submit">Salvar acompanhamento</button></div>
@@ -127,7 +121,7 @@
             <h3>Histórico do acompanhamento</h3>
             <ol class="fc-history">
             {% for entry in history %}
-                <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.movement_title }}</strong>{% if entry.new_values.evento == "identify" %}<p>Condutor registrado no Transfrota: {{ entry.new_values.acompanhamento.identified_driver_name }}</p>{% endif %}{% if entry.new_values.evento == "contact" and entry.new_values.acompanhamento.contact_protocol_number %}<p>Protocolo interno da comunicação: {{ entry.new_values.acompanhamento.contact_protocol_number }}</p>{% endif %}{% if entry.new_values.internal_protocol_number %}<p>Protocolo interno: {{ entry.new_values.internal_protocol_number }}{% if entry.new_values.protocol_reference %}<br>Protocolo do órgão: {{ entry.new_values.protocol_reference }}{% endif %}</p>{% endif %}<p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
+                <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.movement_title }}</strong>{% for label, value in entry.movement_details %}<p>{{ label }}: {{ value }}</p>{% endfor %}{% if entry.new_values.evento == "identify" %}<p>Condutor registrado no Transfrota: {{ entry.new_values.acompanhamento.identified_driver_name }}</p>{% endif %}{% if entry.new_values.evento == "contact" and entry.new_values.acompanhamento.contact_protocol_number %}<p>Protocolo interno da comunicação: {{ entry.new_values.acompanhamento.contact_protocol_number }}</p>{% endif %}{% if entry.new_values.internal_protocol_number %}<p>Protocolo interno: {{ entry.new_values.internal_protocol_number }}{% if entry.new_values.protocol_reference %}<br>Protocolo do órgão: {{ entry.new_values.protocol_reference }}{% endif %}</p>{% endif %}<p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
             {% empty %}
                 <li><p>Nenhuma ação registrada no novo acompanhamento.</p></li>
             {% endfor %}

@@ -2172,7 +2172,7 @@ def fine_edit(request, pk):
     from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, VehicleFineProtocol, AuditLog
     from apps.fleet.driver_scope import apply_driver_sector_scope
     from apps.fleet.models import Driver
-    from .fine_workflow import FineWorkflowForm, compatibility_status, history_movement_title, registered_driver
+    from .fine_workflow import FineWorkflowForm, compatibility_status, history_movement_details, history_movement_title, registered_driver
 
     fallback = reverse("fine_list")
     target = request.POST.get("voltar") if request.method == "POST" else request.GET.get("voltar")
@@ -2237,7 +2237,7 @@ def fine_edit(request, pk):
                 if compatible:
                     fine.status = compatible
                 fine.save(update_fields=[*update, "status", "updated_at"])
-                if event == "pay":
+                if event == "pay" and form.cleaned_data.get("proof"):
                     VehicleFinePaymentEvidence.objects.create(fine=fine, pdf=form.cleaned_data["proof"].read())
                 event_tracking = form.tracking_updates(
                     communication_number_factory=lambda: VehicleFineProtocol.objects.create(fine=fine).number,
@@ -2258,12 +2258,15 @@ def fine_edit(request, pk):
                     messages.success(request, f"Comunicação salva. Protocolo interno: {event_tracking['contact_protocol_number']}.")
                 elif event == "protocol":
                     messages.success(request, f"Protocolo interno gerado: {fine.internal_protocol_number}.")
+                elif event == "pay":
+                    messages.success(request, "Pagamento registrado. Auto finalizado e disponível apenas para consulta.")
                 else:
                     messages.success(request, "Acompanhamento atualizado.")
-                return redirect(request.path + "?" + urlencode({"voltar": return_url}) if event in {"notice", "contact", "review", "protocol", "identify"} else return_url)
+                return redirect(request.path + "?" + urlencode({"voltar": return_url}) if event in {"notice", "contact", "review", "protocol", "identify", "pay"} else return_url)
         history = list(events[:12])
         for entry in history:
             entry.movement_title = history_movement_title(entry.old_values, entry.new_values)
+            entry.movement_details = history_movement_details(entry.new_values)
         from datetime import date
         from apps.fleet.fine_workflow import deadline_flag
         deadlines = []
@@ -2282,6 +2285,8 @@ def fine_edit(request, pk):
                          for key, value in tracking.items()}, "deadlines": deadlines,
             "registered_driver_name": registered_driver_name,
             "finished": fine.workflow_state in {"pagas", "encerradas"},
+            "payment_finalized": fine.workflow_state == "pagas",
+            "has_payment_proof": bool(fine.payment_on) and VehicleFinePaymentEvidence.objects.filter(fine=fine).exists(),
         })
 
 
@@ -2303,11 +2308,17 @@ def fine_payment_proof(request, pk):
 
 @login_required
 @module_permission("fleet.change_vehiclefine")
+@transaction.atomic
 def fine_full_edit(request, pk):
     from apps.fleet.models import VehicleFine
 
-    fine = get_object_or_404(VehicleFine.objects.select_related("vehicle"), pk=pk)
+    qs = VehicleFine.objects.select_related("vehicle")
+    if request.method == "POST":
+        qs = qs.select_for_update(of=("self",))
+    fine = get_object_or_404(qs, pk=pk)
     validate_vehicle_scope(request.user, fine.vehicle, request.GET.get("sector"))
+    if fine.workflow_state in {"pagas", "encerradas"}:
+        return redirect("fine_edit", pk=fine.pk)
     if request.method == 'POST':
         form = FineForm(request.POST, instance=fine)
         if form.is_valid():
