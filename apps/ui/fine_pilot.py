@@ -15,7 +15,7 @@ from apps.fleet.models import AuditLog, VehicleFine, VehiclePlate
 from apps.fleet.sector_scope import apply_sector_scope
 
 ACTION = "CONFERENCIA PILOTO DETRAN"
-SOURCE = "https://www2.detran.rj.gov.br/portal/multas/nadaConsta"
+SOURCE = "https://apps-portal.detran.rj.gov.br/multas/nadaConsta"
 LIMIT = 5
 STATUSES = {
     "encontrado": "Localizado, sem situação confirmada",
