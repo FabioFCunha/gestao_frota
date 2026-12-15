@@ -5,6 +5,7 @@ from .views import (
     contract_list, contract_detail, driver_list, maintenance_list, fine_list
 )
 from apps.ui import views
+from .fine_pilot import fine_pilot
 
 urlpatterns = [
     path("", dashboard, name="dashboard"),
@@ -30,6 +31,7 @@ urlpatterns = [
     path("manutencoes/<uuid:pk>/revisao/", views.revision_action, name="revision_action"),
     path("manutencoes/importar-km/", views.km_import, name="km_import"),
     path("multas/", fine_list, name="fine_list"),
+    path("multas/conferencia/", fine_pilot, name="fine_pilot"),
     path("multas/nova/", views.fine_create, name="fine_create"),
     path("multas/<uuid:pk>/editar/", views.fine_edit, name="fine_edit"),
     path("multas/<uuid:pk>/comprovante/", views.fine_payment_proof, name="fine_payment_proof"),

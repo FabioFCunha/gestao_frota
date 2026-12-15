@@ -1,0 +1,75 @@
+{% extends 'ui/base.html' %}
+{% block title %}Conferência de multas | Transfrota{% endblock %}
+{% block heading %}Conferência de multas{% endblock %}
+{% block content %}
+<style>
+.pilot{max-width:1120px;margin:auto;color:#142b4c;display:grid;gap:16px}
+.pilot h1,.pilot h2{margin:0 0 8px}.pilot p{margin:6px 0 12px}
+.pilot .box{border:1px solid #d9e5f3;background:#fff;border-radius:15px;padding:clamp(14px,3vw,25px);min-width:0}
+.pilot .banner{background:#edf5ff}.pilot .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:16px}
+.pilot .queue{padding:0;list-style:none;display:grid;gap:8px}.pilot .queue a{display:grid;gap:3px;padding:12px;border:1px solid #dce6f4;border-radius:10px;color:#164c9e;text-decoration:none}
+.pilot .queue small{color:#455d77}.pilot .queue .urgent{color:#8e410d}
+.pilot label{display:block;font-weight:650;line-height:1.4}.pilot select,.pilot textarea,.pilot input[type=text]{width:100%;padding:8px;border:1px solid #a9bdd6;border-radius:7px;box-sizing:border-box}.pilot button{margin-top:8px}
+.pilot .changes{padding-left:23px}.pilot .changes li{margin:9px 0}.pilot .errorlist{color:#9e201e}.pilot a:focus-visible,.pilot button:focus-visible{outline:2px solid #1c63c6;outline-offset:3px}
+@media(max-width:760px){.pilot .layout{grid-template-columns:1fr}}
+</style>
+<main class="pilot">
+  <section class="box banner">
+    <a href="{% url 'fine_list' %}{% if sector %}?sector={{ sector|urlencode }}{% endif %}">← Voltar para Multas</a>
+    <h1>Conferência de multas</h1>
+    <p>Piloto com até 5 veículos. Abra a consulta oficial e registre o que o órgão mostrou. O Transfrota compara os resultados sem modificar os autos.</p>
+    <a class="primary-action" href="{{ source }}" target="_blank" rel="noopener noreferrer">Abrir Nada Consta do Detran-RJ</a>
+  </section>
+  <section class="box" aria-labelledby="pilot-chat">
+    <h2 id="pilot-chat">Pergunte à conferência</h2>
+    <p>Respostas baseadas só nos prazos e consultas registrados no piloto.</p>
+    <form method="get">
+      {% if sector %}<input type="hidden" name="sector" value="{{ sector }}">{% endif %}
+      {% if selected %}<input type="hidden" name="vehicle" value="{{ selected.id }}">{% endif %}
+      <label for="pilot-question">Sua pergunta</label>
+      <input type="text" name="pergunta" id="pilot-question" maxlength="180" value="{{ question }}" placeholder="Ex.: O que mudou no veículo selecionado?" required>
+      <button class="primary-action" type="submit">Perguntar</button>
+    </form>
+    {% if answer %}<p role="status">{{ answer }}</p>{% endif %}
+  </section>
+  <div class="layout">
+    <section class="box" aria-labelledby="pilot-queue">
+      <h2 id="pilot-queue">Fila de conferência</h2>
+      <p>Consulte primeiro os veículos com prazos próximos ou vencidos. Depois de uma consulta, o veículo volta à fila em sete dias.</p>
+      <ul class="queue">
+        {% for item in queue %}
+        <li><a href="?vehicle={{ item.id }}{% if sector %}&amp;sector={{ sector|urlencode }}{% endif %}">
+          <strong>{{ item.plate }}{% if item.due %} · A conferir{% endif %}</strong>
+          <small>{% if item.last %}Última consulta registrada: {{ item.last.created_at|date:"d/m/Y H:i" }}{% else %}Sem consulta registrada{% endif %}</small>
+          {% if item.deadline %}<small class="urgent">Prazo de acompanhamento: {{ item.deadline|date:"d/m/Y" }}</small>{% endif %}
+        </a></li>
+        {% empty %}<li>Nenhum veículo com auto cadastrado no seu setor para o piloto.</li>{% endfor %}
+      </ul>
+    </section>
+    <section class="box" aria-labelledby="pilot-intake">
+      <h2 id="pilot-intake">Registrar consulta concluída</h2>
+      {% if saved %}<p role="status"><strong>Consulta registrada. Nenhum auto foi alterado.</strong></p>{% endif %}
+      {% if queue %}
+      <p>Informe um auto por linha. Se a situação estiver visível no portal, use <strong>AUTO;situação</strong>. Não cole CPF, CNPJ, Renavam nem dados de condutor.</p>
+      <details><summary>Situações aceitas</summary><ul>{% for key, label in status_labels %}<li><code>{{ key }}</code>: {{ label }}</li>{% endfor %}</ul></details>
+      <form method="post">{% csrf_token %}{{ form.as_p }}<button class="primary-action" type="submit">Conferir e salvar resultado</button></form>
+      <p><small>Se a consulta falhar, não marque “não encontrou”.</small></p>
+      {% endif %}
+    </section>
+  </div>
+  <section class="box" aria-labelledby="pilot-changes">
+    <h2 id="pilot-changes">O que mudou{% if selected %} · {{ selected.plate }}{% endif %}</h2>
+    {% if not selected %}<p>Escolha um veículo na fila para ver a conferência.</p>
+    {% elif not selected.has_current %}<p>Ainda não há resultado registrado para este veículo.</p>
+    {% else %}
+      {% if not selected.has_baseline %}<p>Primeira conferência: comparação com os autos cadastrados no Transfrota. A próxima consulta permitirá comparar a situação no portal.</p>{% endif %}
+      <ul class="changes">
+        {% for auto, reason, before, after in selected.changes %}
+        <li><strong>{{ auto }}</strong> · {{ reason }}{% if before %}<br>Antes: {{ before }}{% endif %}{% if after %}<br>Agora: {{ after }}{% endif %}</li>
+        {% empty %}<li>Nenhuma diferença identificada no resultado registrado.</li>{% endfor %}
+      </ul>
+      <p><small>Auto ausente na consulta não equivale a baixa, pagamento ou cancelamento.</small></p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}
