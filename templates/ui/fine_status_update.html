@@ -3,10 +3,10 @@
 {% block heading %}Acompanhar auto{% endblock %}
 {% block content %}
 <style>
-.fc{--ink:#102341;--muted:#50627b;--line:#dbe6f2;display:grid;gap:18px;color:var(--ink);max-width:1150px}.fc h2,.fc h3,.fc p{margin:0}
+.fc{--ink:#102341;--muted:#50627b;--line:#dbe6f2;display:grid;gap:24px;color:var(--ink);width:100%;max-width:1150px;margin-block-start:24px;min-width:0;isolation:isolate}.fc h2,.fc h3,.fc p{margin:0}
 .fc .fc-head{display:flex;justify-content:space-between;align-items:start;gap:14px;flex-wrap:wrap;padding:18px;border:1px solid #cedeef;border-radius:16px;background:#eaf3ff}
-.fc small{font-size:.875rem;color:var(--muted)}.fc h2{font-size:clamp(1.45rem,3vw,2rem)}.fc h3{font-size:1.12rem}
-.fc .fc-grid{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));align-items:start}
+.fc .fc-head>div{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}.fc .fc-head>a{flex:0 0 auto}.fc small{font-size:.875rem;color:var(--muted)}.fc h2{font-size:clamp(1.45rem,3vw,2rem)}.fc h3{font-size:1.12rem}
+.fc .fc-grid{display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));align-items:start}
 .fc .fc-panel{display:grid;align-content:start;gap:18px;background:#fff;border:1px solid var(--line);padding:clamp(16px,2vw,24px);border-radius:16px;min-width:0}
 .fc .fc-panel h3{line-height:1.35}
 .fc .fc-current,.fc .fc-next{display:grid;gap:8px;padding:14px;border-radius:12px;background:#f1f5fa;min-width:0}
@@ -22,7 +22,7 @@
 .fc .fc-history{list-style:none;margin:10px 0 0;padding:0}.fc .fc-history li{display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--line)}
 .fc .fc-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:4px}
 .fc .errorlist{color:#9d1932;margin:0 0 6px;padding-left:20px}
-@media(max-width:480px){.fc .fc-actions>*{flex:1 1 auto;text-align:center}}
+@media(max-width:480px){.fc{margin-block-start:16px;gap:16px}.fc .fc-grid{gap:16px}.fc .fc-head>a{flex:1 1 100%;text-align:center}.fc .fc-actions>*{flex:1 1 auto;text-align:center}}
 </style>
 <div class="fc">
     <div class="fc-head">
