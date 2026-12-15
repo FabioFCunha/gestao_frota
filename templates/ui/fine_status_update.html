@@ -6,15 +6,23 @@
 .fc{--ink:#102341;--muted:#50627b;--line:#dbe6f2;display:grid;gap:18px;color:var(--ink);max-width:1150px}.fc h2,.fc h3,.fc p{margin:0}
 .fc .fc-head{display:flex;justify-content:space-between;align-items:start;gap:14px;flex-wrap:wrap;padding:18px;border:1px solid #cedeef;border-radius:16px;background:#eaf3ff}
 .fc small{font-size:.875rem;color:var(--muted)}.fc h2{font-size:clamp(1.45rem,3vw,2rem)}.fc h3{font-size:1.12rem}
-.fc .fc-grid{display:grid;gap:16px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
-.fc .fc-panel{background:white;border:1px solid var(--line);padding:18px;border-radius:16px;min-width:0}
-.fc .fc-current,.fc .fc-next{display:grid;gap:7px;padding:13px;border-radius:12px;margin-top:12px;background:#f1f5fa}
-.fc .fc-next{background:#eaf3ff}.fc .fc-form{display:grid;gap:12px}
-.fc .fc-form label{display:block;font-weight:650;margin-bottom:5px}.fc .fc-form select,.fc .fc-form textarea{width:100%;max-width:100%;box-sizing:border-box;border:1px solid #b6c9df;padding:10px;border-radius:8px;color:var(--ink);background:#fff;font:inherit}
+.fc .fc-grid{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));align-items:start}
+.fc .fc-panel{display:grid;align-content:start;gap:18px;background:#fff;border:1px solid var(--line);padding:clamp(16px,2vw,24px);border-radius:16px;min-width:0}
+.fc .fc-panel h3{line-height:1.35}
+.fc .fc-current,.fc .fc-next{display:grid;gap:8px;padding:14px;border-radius:12px;background:#f1f5fa;min-width:0}
+.fc .fc-next{background:#eaf3ff}
+.fc .fc-summary{display:grid;gap:8px;font-size:.95rem;line-height:1.55;overflow-wrap:anywhere}
+.fc .fc-form{display:grid;gap:18px;min-width:0}
+.fc .fc-form [data-event]:not([hidden]){display:grid;gap:16px}
+.fc .fc-form .fc-field{display:grid;gap:8px;min-width:0}
+.fc .fc-form label{display:block;font-weight:650;margin:0;line-height:1.35}
+.fc .fc-form select,.fc .fc-form textarea,.fc .fc-form input:not([type=hidden]){width:100%;max-width:100%;box-sizing:border-box;border:1px solid #b6c9df;padding:10px 12px;border-radius:8px;color:var(--ink);background:#fff;font:inherit}
+.fc .fc-form select,.fc .fc-form input:not([type=hidden]){min-height:44px}
+.fc .fc-form .fc-help,.fc .fc-form .helptext{display:block;margin:0;color:var(--muted);font-size:.875rem;line-height:1.5;overflow-wrap:anywhere}
 .fc .fc-history{list-style:none;margin:10px 0 0;padding:0}.fc .fc-history li{display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--line)}
-.fc .fc-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.fc .fc-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:4px}
 .fc .errorlist{color:#9d1932;margin:0 0 6px;padding-left:20px}
-@media(max-width:800px){.fc .fc-grid{grid-template-columns:1fr}}
+@media(max-width:480px){.fc .fc-actions>*{flex:1 1 auto;text-align:center}}
 </style>
 <div class="fc">
     <div class="fc-head">
@@ -26,23 +34,25 @@
         <section class="fc-panel">
             <h3>Acompanhamento do auto</h3>
             <div class="fc-current"><small>Situação atual</small><strong>{{ fine.flow_label }}</strong></div>
+            <div class="fc-summary">
             <p><b>Documento:</b> {{ fine.get_workflow_stage_display }}</p>
             {% if fine.action_label %}<p><b>Próxima ação:</b> {{ fine.action_label }}<br><b>Prazo:</b> {{ fine.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if fine.action_deadline and fine.deadline_alert %} · {{ fine.deadline_alert }}{% endif %}</p>{% endif %}
             {% if fine.protocol_label %}<p><b>Protocolo:</b> {{ fine.protocol_label }}{% if fine.internal_protocol_number %}<br><strong>Protocolo interno:</strong> {{ fine.internal_protocol_number }}{% endif %}{% if fine.protocol_reference %}<br><strong>Protocolo do órgão:</strong> {{ fine.protocol_reference }}{% endif %}</p>{% endif %}
             {% if fine.closure_label %}<p><b>Motivo:</b> {{ fine.closure_label }}</p>{% endif %}
             {% if fine.payment_on %}<p><b>Pagamento:</b> R$ {{ fine.payment_amount|floatformat:"2g" }} · {{ fine.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' fine.pk %}">Baixar comprovante</a></p>{% endif %}
+            </div>
             {% if not finished %}
             <form method="post" enctype="multipart/form-data" class="fc-form">
                 {% csrf_token %}{{ form.baseline }}
                 <input type="hidden" name="voltar" value="{{ return_url }}">
                 {{ form.non_field_errors }}{{ form.baseline.errors }}
-                <div class="fc-next">{{ form.operation.as_field_group }}</div>
-                <div>{{ form.stage.as_field_group }}</div>
-                <div data-event="plan">{{ form.next_action.as_field_group }}{{ form.deadline.as_field_group }}<small>Use o prazo da notificação. Não é calculado pela data da infração.</small></div>
-                <div data-event="protocol">{{ form.protocol_kind.as_field_group }}<p>Ao salvar o envio, o Transfrota gera um protocolo interno. Esse número não substitui o protocolo do órgão.</p>{{ form.protocol_ref.as_field_group }}</div>
-                <div data-event="pay">{{ form.paid_amount.as_field_group }}{{ form.paid_on.as_field_group }}{{ form.proof.as_field_group }}</div>
-                <div data-event="close">{{ form.closure.as_field_group }}</div>
-                <div>{{ form.reason.as_field_group }}</div>
+                <div class="fc-next fc-field">{{ form.operation.as_field_group }}</div>
+                <div class="fc-field">{{ form.stage.as_field_group }}</div>
+                <div data-event="plan"><div class="fc-field">{{ form.next_action.as_field_group }}</div><div class="fc-field">{{ form.deadline.as_field_group }}<small class="fc-help">Informe o prazo que consta na notificação.</small></div></div>
+                <div data-event="protocol"><div class="fc-field">{{ form.protocol_kind.as_field_group }}<p class="fc-help">O protocolo interno será gerado ao salvar.</p></div></div>
+                <div data-event="pay"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div><div class="fc-field">{{ form.proof.as_field_group }}</div></div>
+                <div data-event="close"><div class="fc-field">{{ form.closure.as_field_group }}</div></div>
+                <div class="fc-field">{{ form.reason.as_field_group }}</div>
                 <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit">Salvar acompanhamento</button></div>
             </form>
             {% endif %}
