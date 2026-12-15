@@ -2,49 +2,100 @@
 {% block title %}Multas | Gestão de Frotas{% endblock %}
 {% block heading %}Multas{% endblock %}
 {% block content %}
-<section class="welcome" style="margin-bottom:20px;">
-    <div>
-        <form method="get" action="" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-            <input type="text" name="q" aria-label="Buscar multas por placa, auto de infração ou órgão" value="{{ q }}" placeholder="Buscar por placa, auto de infração ou órgão..." style="padding:10px;width:min(400px,100%);border-radius:4px;border:1px solid #ccc;" />
-            <button type="submit" class="primary-action">Buscar</button>
-            {% if q %}<a class="secondary-action" href="{% url 'fine_list' %}">Limpar busca</a>{% endif %}
-        </form>
-    </div>
-    <a class="primary-action" href="{% url 'fine_create' %}">+ Nova Multa</a>
-</section>
-<section class="grid">
-    <article class="panel" style="grid-column:1/-1;">
-        {% if fines %}
-        <table>
-            <thead><tr><th>VEÍCULO (PLACA)</th><th>AUTO Nº</th><th>ÓRGÃO</th><th>VALOR</th><th>SITUAÇÃO</th><th>DATA</th><th>AÇÕES</th></tr></thead>
-            <tbody>
-                {% for f in fines %}
-                <tr>
-                    <td>
-                        {% for p in f.vehicle.plate_history.all %}
-                            {% if not p.ends_on %}{{ p.plate }}{% endif %}
-                        {% empty %}Sem placa{% endfor %}
-                    </td>
-                    <td><button type="button" class="secondary-action" data-fine-id="{{ f.id }}" data-fine-title="Multa {{ f.auto_number }}">{{ f.auto_number }}</button></td>
-                    <td>{{ f.agency|default:"-" }}</td>
-                    <td>{% if f.amount %}R$ {{ f.amount }}{% else %}-{% endif %}</td>
-                    <td><span class="tag">{{ f.status.name }}</span></td>
-                    <td>{{ f.date|date:"d/m/Y" }}</td><td><button type="button" class="secondary-action" data-fine-id="{{ f.id }}" data-fine-title="Multa {{ f.auto_number }}">Ver</button></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-        {% if q %}
-        <div class="empty" role="status">
-            Nenhuma multa encontrada para “{{ q }}”. Confira se digitou a placa, o auto de infração ou o órgão corretamente.
+<style>
+.fd{--ink:#102341;--muted:#50627b;--line:#dbe6f2;--blue:#195bd7;display:grid;gap:20px;color:var(--ink)}
+.fd p,.fd h2{margin:0}.fd small{font-size:.875rem;color:var(--muted)}
+.fd .fd-hero{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.fd .fd-hero h2{font-size:clamp(1.65rem,3vw,2.4rem);letter-spacing:-.035em}
+.fd .fd-tint{background:#eaf3ff;border:1px solid #cfdef3;padding:18px;border-radius:18px}
+.fd .fd-filters{display:flex;align-items:end;flex-wrap:wrap;gap:12px}
+.fd label{display:grid;gap:5px;font-weight:650;font-size:.9rem}.fd input,.fd select{height:42px;border:1px solid #b6c9e2;border-radius:9px;padding:0 10px;color:#102341;background:white;max-width:100%}
+.fd .fd-search{flex:1 1 220px}.fd .fd-cards,.fd .fd-chips{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.fd .fd-card,.fd .fd-chip{display:grid;gap:5px;padding:14px;border:1px solid var(--line);background:white;border-radius:14px;color:var(--ink);text-decoration:none}
+.fd .fd-chip:hover,.fd .fd-chip[aria-current=true]{background:#eaf3ff;border-color:#5a8ce5}
+.fd .fd-card strong,.fd .fd-chip strong{font-size:1.6rem;font-variant-numeric:tabular-nums;line-height:1.15}
+.fd .fd-split{display:grid;gap:16px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.fd .fd-panel{padding:18px;border:1px solid var(--line);border-radius:18px;background:white;min-width:0}
+.fd .fd-panel h2{font-size:1.1rem;margin-bottom:6px}.fd .fd-scroll{overflow:auto}
+.fd .fd-chart{display:flex;gap:12px;min-height:186px;align-items:stretch;padding:12px 0;width:max-content;min-width:100%}
+.fd .fd-bar{display:grid;justify-items:center;grid-template-rows:auto 110px auto;flex:1;min-width:58px;gap:4px;font-size:.86rem}
+.fd .fd-bar i{align-self:end;display:block;width:24px;min-height:3px;border-radius:6px 6px 0 0;background:linear-gradient(#4486ff,#195bd7)}
+.fd .fd-chips{margin-top:12px}.fd .fd-chips strong{font-size:1.25rem}
+.fd .fd-list{margin-top:12px;display:grid;gap:0}.fd .fd-list a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:9px 0;border-bottom:1px solid var(--line);color:var(--ink)}.fd .fd-list a strong{text-align:right}
+.fd .fd-table{min-width:730px;width:100%}.fd .fd-table td:last-child{white-space:nowrap}.fd .fd-pager{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
+@media(max-width:850px){.fd .fd-split{grid-template-columns:1fr}}
+@media(max-width:500px){.fd .fd-cards,.fd .fd-chips{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div class="fd">
+    <section class="fd-hero">
+        <div><small>SEGOV · Gestão de frota</small><h2>Infrações da frota</h2></div>
+        {% if perms.fleet.add_vehiclefine %}<a class="primary-action" href="{% url 'fine_create' %}">Nova multa</a>{% endif %}
+    </section>
+
+    <form method="get" action="{% url 'fine_list' %}" class="fd-tint fd-filters">
+        {% if request.GET.sector %}<input type="hidden" name="sector" value="{{ request.GET.sector }}">{% endif %}
+        {% if status %}<input type="hidden" name="situacao" value="{{ status }}">{% endif %}
+        <label class="fd-search">Busca<input name="q" value="{{ q }}" placeholder="Placa, auto de infração ou órgão"></label>
+        <label>Mês da infração<select name="mes"><option value="">Todos</option>{% for k,label in months %}<option value="{{ k }}"{% if k == month %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <label>Órgão autuador<select name="orgao"><option value="">Todos</option>{% for opt in agencies %}<option value="{{ opt }}"{% if opt == agency %} selected{% endif %}>{{ opt }}</option>{% endfor %}</select></label>
+        <button class="primary-action" type="submit">Aplicar filtros</button>
+        {% if q or month or agency or status %}<a class="secondary-action" href="{{ clear_url }}">Limpar busca</a>{% endif %}
+    </form>
+
+    <section class="fd-cards" aria-label="Totais da seleção">
+        <div class="fd-card"><small>Autos cadastrados</small><strong>{{ summary.total }}</strong></div>
+        <div class="fd-card"><small>Veículos com autos</small><strong>{{ summary.vehicles }}</strong></div>
+        <div class="fd-card"><small>Valor dos autos</small><strong>{% if summary.amount is not None %}R$ {{ summary.amount|floatformat:"2g" }}{% else %}Não informado{% endif %}</strong><small>Não equivale ao saldo a pagar</small></div>
+    </section>
+
+    <section class="fd-panel" aria-label="Situação das multas">
+        <h2>Situação das multas</h2>
+        <small>Selecione uma situação para filtrar os autos.</small>
+        <div class="fd-chips">
+            {% for item in stats %}<a href="{{ item.url }}" class="fd-chip"{% if item.selected %} aria-current="true"{% endif %}><small>{{ item.name }}</small><strong>{{ item.total }}</strong></a>{% endfor %}
         </div>
+    </section>
+
+    <div class="fd-split">
+        <section class="fd-panel"><h2>Autos por mês</h2><small>Por data da infração</small>
+            {% if timeline %}<div class="fd-scroll"><div class="fd-chart">
+                {% for bar in timeline %}<div class="fd-bar"><strong>{{ bar.total }}</strong><i style="height:{{ bar.height }}%" aria-hidden="true"></i><span>{{ bar.bucket|date:"m/Y" }}</span></div>{% endfor %}
+            </div></div>{% else %}<p>Sem autos para os filtros atuais.</p>{% endif %}
+        </section>
+        <section class="fd-panel"><h2>Valores e autos por órgão</h2><small>Selecione um órgão para filtrar.</small>
+            <div class="fd-list">{% for item in by_agency %}<a href="{{ item.url }}"><span>{{ item.agency|default:"Órgão não informado" }}</span><strong>{{ item.total }} auto{{ item.total|pluralize:"s" }}</strong><small>{% if item.amount is not None %}R$ {{ item.amount|floatformat:"2g" }}{% else %}Valor não informado{% endif %}</small></a>{% empty %}<p>Nenhum órgão neste recorte.</p>{% endfor %}</div>
+        </section>
+    </div>
+
+    <section class="fd-panel">
+        <h2>Autos na seleção{% if status %} · {{ status }}{% endif %}</h2>
+        {% if fines %}
+        <div class="fd-scroll"><table class="fd-table">
+            <thead><tr><th scope="col">Placa</th><th scope="col">Auto</th><th scope="col">Órgão</th><th scope="col">Valor</th><th scope="col">Situação</th><th scope="col">Data</th><th scope="col">Ações</th></tr></thead>
+            <tbody>
+                {% for f in fines %}<tr>
+                    <td>{% for p in f.vehicle.plate_history.all %}{% if not p.ends_on and p.kind == "CURRENT" %}{{ p.plate }}{% endif %}{% empty %}Sem placa{% endfor %}</td>
+                    <td><button type="button" class="secondary-action" data-fine-id="{{ f.id }}" data-fine-title="Auto {{ f.auto_number }}">{{ f.auto_number }}</button></td>
+                    <td>{{ f.agency|default:"Não informado" }}</td>
+                    <td>{% if f.amount is not None %}R$ {{ f.amount|floatformat:"2g" }}{% else %}Não informado{% endif %}</td>
+                    <td><span class="tag">{{ f.status.name }}</span></td>
+                    <td>{{ f.date|date:"d/m/Y" }}</td>
+                    <td>{% if perms.fleet.change_vehiclefine %}<a class="secondary-action" href="{% url 'fine_edit' f.id %}?voltar={{ request.get_full_path|urlencode }}">Mudar situação</a>{% else %}<button type="button" class="secondary-action" data-fine-id="{{ f.id }}" data-fine-title="Auto {{ f.auto_number }}">Ver detalhes</button>{% endif %}</td>
+                </tr>{% endfor %}
+            </tbody>
+        </table></div>
+        {% if page.paginator.num_pages > 1 %}
+        <nav class="fd-pager" aria-label="Paginação de autos">
+            {% if page.has_previous %}<a class="secondary-action" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.previous_page_number }}">Anterior</a>{% endif %}
+            <small>Página {{ page.number }} de {{ page.paginator.num_pages }} · {{ page.paginator.count }} autos</small>
+            {% if page.has_next %}<a class="secondary-action" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.next_page_number }}">Próxima</a>{% endif %}
+        </nav>
+        {% endif %}
         {% else %}
-        <div class="empty">Nenhuma multa registrada.</div>
+        <p class="empty" role="status">{% if q or month or agency or status %}Nenhuma multa encontrada com os filtros selecionados.{% else %}Nenhuma multa cadastrada.{% endif %}</p>
         {% endif %}
-        {% endif %}
-    </article>
-</section>
+    </section>
+</div>
 
 {% for f in fines %}
 <div id="fine-detail-{{ f.id }}" style="display:none;">
@@ -60,8 +111,10 @@
         <div style="grid-column:1/-1;"><strong>Observações / Processo SEI</strong><br>{{ f.notes|default:"-"|linebreaksbr }}</div>
     </div>
     <div style="margin-top:24px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+        {% if perms.fleet.change_vehiclefine %}
         <a class="secondary-action" href="{% url 'fine_full_edit' f.id %}">Editar multa</a>
-        <a class="primary-action" href="{% url 'fine_edit' f.id %}">Mudar situação</a>
+        <a class="primary-action" href="{% url 'fine_edit' f.id %}?voltar={{ request.get_full_path|urlencode }}">Mudar situação</a>
+        {% endif %}
     </div>
 </div>
 {% endfor %}
