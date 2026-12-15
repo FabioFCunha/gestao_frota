@@ -97,9 +97,10 @@ class FineWorkflowTests(SimpleTestCase):
 
     def test_contact_and_indication_are_separate(self):
         self.fine.workflow_stage = "autuacao"
-        form = self.guided("contact", contacted_on="2026-12-02", tracking={"defense_due": "2026-12-28"})
+        form = self.guided("contact", contacted_on="2026-12-02", tracking={"defense_due": "2026-12-28", "identified_driver_id": "driver-fixture",
+                                     "identified_driver_name": "Motorista de teste"})
         self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(form.tracking_updates(), {"contacted_on": "2026-12-02", "defense_due": "2026-12-28"})
+        self.assertEqual(form.tracking_updates()["contact_driver_id"], "driver-fixture")
         form = self.guided("protocol", protocol_kind="indicar", filed_on="2026-12-04", protocol_ref="ORG-DEMO",
                            tracking=form.tracking_updates())
         driver = SimpleNamespace(pk="driver-fixture", name="Motorista de teste")
@@ -142,20 +143,28 @@ class FineWorkflowTests(SimpleTestCase):
                            protocol_ref="ORG-DEMO", indicated_driver="e8603ec3-488c-42a2-a4c2-914d30816d9e")
         self.assertIn("indicated_driver", form.errors)
 
-    def test_contact_with_selected_driver_does_not_file_indication(self):
-        self.fine.workflow_stage = "autuacao"
-        driver = SimpleNamespace(pk="driver-fixture", name="Motorista de teste")
-        form = self.guided("contact", contacted_on="2026-12-02", indicated_driver="driver-fixture")
-        with patch.object(form.fields["indicated_driver"], "to_python", return_value=driver):
-            self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(form.tracking_updates()["planned_driver_id"], "driver-fixture")
+    def test_contact_rejects_a_selected_driver_and_uses_saved_identity(self):
+        self.fine.workflow_stage = "penalidade"
+        saved = {"identified_driver_id": "saved-fixture", "identified_driver_name": "Motorista registrado"}
+        alternate = SimpleNamespace(pk="alternative-fixture", name="Outro motorista")
+        form = self.guided("contact", tracking=saved, contacted_on="2026-12-02", indicated_driver="alternative-fixture")
+        with patch.object(form.fields["indicated_driver"], "to_python", return_value=alternate):
+            self.assertFalse(form.is_valid())
+        form = self.guided("contact", tracking=saved, contacted_on="2026-12-02")
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.tracking_updates()["contact_driver_id"], "saved-fixture")
         self.assertEqual(form.tracking_updates()["contacted_on"], "2026-12-02")
         self.assertNotIn("indicar_filed_on", form.tracking_updates())
         self.assertNotIn("protocol_kind", form.updates())
 
+    def test_contact_without_registered_driver_must_wait(self):
+        self.fine.workflow_stage = "autuacao"
+        self.assertFalse(self.guided("contact", contacted_on="2026-12-02").is_valid())
+
     def test_contact_generates_internal_number_once_without_recording_official_filing(self):
         self.fine.workflow_stage = "autuacao"
-        form = self.guided("contact", contacted_on="2026-12-02")
+        form = self.guided("contact", contacted_on="2026-12-02",
+                           tracking={"identified_driver_id": "driver-fixture", "identified_driver_name": "Motorista de teste"})
         self.assertTrue(form.is_valid(), form.errors)
         allocate = Mock(return_value="MUL-2026-000123")
         data = form.tracking_updates(communication_number_factory=allocate)
