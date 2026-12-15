@@ -37,16 +37,21 @@
 .fd .fd-bottom .fd-panel{border-color:#e0e7f0;border-radius:14px;padding:16px;box-shadow:0 1px 2px #14274507}
 .fd .fd-bottom .fd-panel h2{font-size:1.05rem;font-weight:750;margin-bottom:3px}
 .fd .fd-bottom .fd-split{grid-template-columns:minmax(0,1fr) minmax(0,1.03fr)}
-.fd .fd-bottom .fd-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.fd .fd-bottom .fd-chip{display:inline-flex;align-items:center;gap:7px;background:#f7f9fc;border-color:#e2e7ef;border-radius:999px;padding:7px 11px;line-height:1}
-.fd .fd-bottom .fd-chip span{font-size:.875rem;font-weight:650}.fd .fd-bottom .fd-chip strong{font-size:.875rem;color:#4b607b}
-.fd .fd-bottom .fd-chip[data-status=a-resolver],.fd .fd-bottom .fd-chip:hover,.fd .fd-bottom .fd-chip[aria-current=true]{color:#174dc6;background:#eaf1ff;border-color:#8cb0ff}
+.fd .fd-bottom .fd-chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));gap:10px;margin-top:14px;min-width:0}
+.fd .fd-bottom .fd-chip{display:grid;justify-items:center;align-content:center;gap:8px;box-sizing:border-box;min-width:0;min-height:84px;background:#f7f9fc;border:1px solid #dbe5f2;border-radius:13px;padding:11px 12px;text-align:center;line-height:1.2}
+.fd .fd-bottom .fd-chip span{font-size:1rem;font-weight:650;overflow-wrap:anywhere}
+.fd .fd-bottom .fd-chip strong{display:block;font-size:clamp(1.6rem,2.4vw,2.2rem);color:#173a6a;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.fd .fd-bottom .fd-chip:hover,.fd .fd-bottom .fd-chip[aria-current=true]{color:#174dc6;background:#eaf1ff;border-color:#8cb0ff}
 .fd .fd-bottom .fd-chip[aria-current=true]{box-shadow:0 0 0 2px #447af028 inset}
-.fd .fd-bottom .fd-chart{min-height:168px;padding:10px 0 0;gap:8px}
-.fd .fd-bottom .fd-bar{display:grid;grid-template-rows:132px auto;gap:5px;min-width:47px}
-.fd .fd-bottom .fd-bar-tower{height:132px;width:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;border-bottom:1px solid #e5ebf4}
-.fd .fd-bottom .fd-bar-tower i{width:clamp(14px,2.25vw,32px);background:#8caef6;border-radius:4px 4px 0 0}
-.fd .fd-bottom .fd-bar[data-peak=true] i{background:#225be4}.fd .fd-bottom .fd-bar[data-peak=true] strong,.fd .fd-bottom .fd-bar[data-peak=true] time{color:#174dc6;font-weight:750}
+.fd .fd-bottom .fd-chip:focus-visible{outline:2px solid #195bd7;outline-offset:2px}
+.fd .fd-bottom .fd-chart{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(58px,1fr);width:100%;min-width:0;min-height:0;gap:6px;padding:12px 0 4px}
+.fd .fd-bottom .fd-bar{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:132px auto;gap:6px;min-width:0;justify-items:center}
+.fd .fd-bottom .fd-bar-tower{height:132px;width:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:end;justify-items:center;gap:4px;border-bottom:1px solid #e5ebf4}
+.fd .fd-bottom .fd-bar-tower strong{font-size:.95rem;line-height:1.12;justify-self:center;text-align:center;font-variant-numeric:tabular-nums}
+.fd .fd-bottom .fd-bar-fill{display:block;width:clamp(14px,2.25vw,32px);min-height:3px;margin:0;justify-self:center;background:#8caef6;border-radius:4px 4px 0 0}
+.fd .fd-bottom .fd-bar time{display:block;text-align:center;white-space:nowrap}
+.fd .fd-bottom .fd-bar[data-peak=true] .fd-bar-fill{background:#225be4}
+.fd .fd-bottom .fd-bar[data-peak=true] strong,.fd .fd-bottom .fd-bar[data-peak=true] time{color:#174dc6;font-weight:750}
 .fd .fd-bottom .fd-agencies{display:grid;gap:8px;margin-top:12px}
 .fd .fd-bottom .fd-agency{display:grid;gap:6px;border:1px solid #e6ebf3;border-radius:10px;padding:10px 11px;color:var(--ink);text-decoration:none}
 .fd .fd-bottom .fd-agency:hover{border-color:#8cb0ff;background:#f6f9ff}
@@ -119,7 +124,7 @@
             {% if timeline %}<div class="fd-scroll"><div class="fd-chart">
                 {% for bar in timeline %}
                 <div class="fd-bar" data-peak="{{ bar.peak|yesno:'true,false' }}">
-                    <div class="fd-bar-tower"><strong>{{ bar.total }}</strong><i style="height:{{ bar.height }}px" aria-hidden="true"></i></div>
+                    <div class="fd-bar-tower"><strong>{{ bar.total }}</strong><span class="fd-bar-fill" style="height:{{ bar.height }}px" aria-hidden="true"></span></div>
                     <time datetime="{{ bar.bucket|date:'Y-m' }}">{{ bar.bucket|date:"m/Y" }}</time>
                 </div>
                 {% endfor %}
