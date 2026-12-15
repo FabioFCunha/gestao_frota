@@ -66,18 +66,18 @@ class FineWorkflowForm(forms.Form):
         bucket = workflow_bucket(self.fine)
         if self.fine.workflow_state in {PAGAS, ENCERRADAS}:
             raise forms.ValidationError("Este auto já foi concluído.")
-        if bucket == PAGAS and op not in {"pay", "contact", "close", "review", "protocol"}:
+        if bucket == PAGAS and op != "pay":
             raise forms.ValidationError("Este auto consta como pago. Complete apenas o registro de pagamento.")
         if bucket == ENCERRADAS and op != "close":
             raise forms.ValidationError("Este auto consta como encerrado. Complete apenas o motivo do encerramento.")
-        if self.fine.workflow_stage == "penalidade" and stage != "penalidade" and op != "pay":
-            self.add_error("stage", "A penalidade já foi registrada para este auto.")
         if op in {"contact", "close", "review"}:
             stage = values["stage"] = self.fine.workflow_stage
         if op == "review" and values.get("review_result") == "open":
             stage = values["stage"] = "penalidade"
         if op == "protocol" and self.guided:
             stage = values["stage"] = self.fine.workflow_stage
+        if self.fine.workflow_stage == "penalidade" and stage != "penalidade" and op != "pay":
+            self.add_error("stage", "A penalidade já foi registrada para este auto.")
         required = {
             "plan": ("next_action", "deadline") if values.get("next_action") != "triagem" else ("next_action",),
             "notice": ("stage", "received_on"),
@@ -144,9 +144,9 @@ class FineWorkflowForm(forms.Form):
             if op == "notice" or (op == "contact" and state == A_RESOLVER):
                 data = self.tracking_updates()
                 keys = (("indicated_due", "indicar"), ("defense_due", "defesa")) if v["stage"] == "autuacao" else (("appeal_due", "recurso"), ("discount_due", "pagar"))
-                choices = sorted((data[key], name) for key, name in keys if data.get(key) and not data.get(name + "_filed_on"))
+                choices = sorted((data[key], priority, name) for priority, (key, name) in enumerate(keys) if data.get(key) and not data.get(name + "_filed_on"))
                 if choices and state == A_RESOLVER:
-                    deadline, name = choices[0]
+                    deadline, _, name = choices[0]
                     changed.update(next_action=name, action_deadline=date.fromisoformat(deadline))
             return changed
         state = {"plan": A_RESOLVER, "protocol": EM_ANDAMENTO, "pay": PAGAS, "close": ENCERRADAS}[op]

@@ -160,6 +160,12 @@
         update();
         op.focus();
     }));
+    const noticeDate = document.getElementById("id_received_on");
+    let lastStage = stage.value;
+    stage.addEventListener("change", () => {
+        if (op.value === "notice" && stage.value !== lastStage) noticeDate.value = "";
+        lastStage = stage.value;
+    });
     dialog.addEventListener("change", update);
     update();
 })();

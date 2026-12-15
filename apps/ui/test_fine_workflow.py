@@ -119,3 +119,8 @@ class FineWorkflowTests(SimpleTestCase):
         form = self.guided("close", stage="autuacao", closure="cancelada", reason="Decisão recebida do órgão")
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.updates()["workflow_stage"], "penalidade")
+
+    def test_legacy_paid_fine_cannot_be_reopened_by_review(self):
+        self.fine.status.name = "Paga"
+        form = self.guided("review", reviewed_on="2026-12-01", review_result="open")
+        self.assertFalse(form.is_valid())
