@@ -731,9 +731,16 @@ def vehicle_dossier(request, pk):
     km_history = VehicleMileage.objects.filter(vehicle=vehicle).order_by('-date')[:10]
     maintenances = vehicle.maintenances.select_related('status', 'type', 'workshop').order_by('-entered_at')[:10]
     fines = list(vehicle.fines.select_related('status').order_by('-date', '-pk')[:10])
-    from .fine_workflow import imported_infraction_type
     for fine in fines:
-        fine.infraction_type_label = imported_infraction_type(fine.notes)
+        # The Detran import preserves the original characterization in the notes.
+        # Do not treat a status or the issuing agency as an infraction type.
+        notes = (fine.notes or "").splitlines()
+        types = {
+            value for line in notes
+            if line.startswith("Infração: ")
+            if (value := line.removeprefix("Infração: ").strip())
+        } if notes and notes[0].startswith("Detran-RJ / SEGOV / ") else set()
+        fine.infraction_type_label = next(iter(types)) if len(types) == 1 else ""
     inspections = vehicle.inspections.select_related('type', 'status').order_by('-date')[:10]
     exit_orders = vehicle.exit_orders.select_related('driver', 'opened_by', 'closed_by').order_by('-departed_at')[:10]
     pending_exit_order = next((order for order in exit_orders if order.state == VehicleExitOrder.State.PENDING), None)
