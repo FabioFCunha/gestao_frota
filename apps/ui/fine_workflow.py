@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 
 from django import forms
@@ -12,6 +13,9 @@ from apps.fleet.fine_workflow import (
 class FineWorkflowForm(forms.Form):
     baseline = forms.CharField(widget=forms.HiddenInput)
     operation = forms.ChoiceField(label="O que deseja registrar?", choices=[
+        ("notice", "Registrar notificação recebida"),
+        ("contact", "Registrar comunicação ao motorista"),
+        ("review", "Conferir multa antiga"),
         ("plan", "Definir próxima ação e prazo"),
         ("protocol", "Registrar envio e gerar protocolo interno"),
         ("pay", "Registrar pagamento"),
@@ -28,8 +32,24 @@ class FineWorkflowForm(forms.Form):
     closure = forms.ChoiceField(label="Motivo do encerramento", choices=[("", "Selecione")] + CLOSURES, required=False)
     reason = forms.CharField(label="Observação ou referência", max_length=500, required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
-    def __init__(self, *args, fine, **kwargs):
+    received_on = forms.DateField(label="Data de recebimento", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    indicated_due = forms.DateField(label="Prazo para indicar o condutor", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    defense_due = forms.DateField(label="Prazo para defesa prévia", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    appeal_due = forms.DateField(label="Prazo para recorrer", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    discount_due = forms.DateField(label="Prazo para pagar com desconto", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    contacted_on = forms.DateField(label="Data em que o motorista foi comunicado", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    filed_on = forms.DateField(label="Data do protocolo no órgão", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    reviewed_on = forms.DateField(label="Data da consulta ao órgão", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    review_result = forms.ChoiceField(label="Resultado da conferência", required=False, choices=[
+        ("", "Selecione"), ("open", "Penalidade confirmada e ainda em aberto"),
+        ("unknown", "Não consegui confirmar a situação"),
+    ])
+    nic_reference = forms.CharField(label="Número do auto de não indicação (NIC), se já emitido", max_length=80, required=False)
+
+    def __init__(self, *args, fine, tracking=None, guided=False, **kwargs):
         self.fine = fine
+        self.tracking = tracking or {}
+        self.guided = guided
         super().__init__(*args, **kwargs)
 
     def clean_proof(self):
@@ -46,21 +66,35 @@ class FineWorkflowForm(forms.Form):
         bucket = workflow_bucket(self.fine)
         if self.fine.workflow_state in {PAGAS, ENCERRADAS}:
             raise forms.ValidationError("Este auto já foi concluído.")
-        if bucket == PAGAS and op != "pay":
+        if bucket == PAGAS and op not in {"pay", "contact", "close", "review", "protocol"}:
             raise forms.ValidationError("Este auto consta como pago. Complete apenas o registro de pagamento.")
         if bucket == ENCERRADAS and op != "close":
             raise forms.ValidationError("Este auto consta como encerrado. Complete apenas o motivo do encerramento.")
         if self.fine.workflow_stage == "penalidade" and stage != "penalidade" and op != "pay":
             self.add_error("stage", "A penalidade já foi registrada para este auto.")
+        if op in {"contact", "close", "review"}:
+            stage = values["stage"] = self.fine.workflow_stage
+        if op == "review" and values.get("review_result") == "open":
+            stage = values["stage"] = "penalidade"
+        if op == "protocol" and self.guided:
+            stage = values["stage"] = self.fine.workflow_stage
         required = {
             "plan": ("next_action", "deadline") if values.get("next_action") != "triagem" else ("next_action",),
-            "protocol": ("protocol_kind",),
+            "notice": ("stage", "received_on"),
+            "contact": ("contacted_on",),
+            "review": ("reviewed_on", "review_result"),
+            "protocol": ("protocol_kind", "filed_on", "protocol_ref") if self.guided else ("protocol_kind",),
             "pay": ("paid_amount", "paid_on", "proof"),
             "close": ("closure", "reason"),
         }
         for name in required.get(op, ()):
             if not values.get(name) and name not in self.errors:
                 self.add_error(name, "Preencha este campo.")
+        for key in ("received_on", "contacted_on", "filed_on", "reviewed_on"):
+            if values.get(key) and values[key] > timezone.localdate():
+                self.add_error(key, "A data ainda não ocorreu.")
+        if op == "contact" and stage != "autuacao":
+            self.add_error(None, "Registre a notificação de autuação antes de comunicar o motorista.")
         if op == "plan" and values.get("next_action") in {"indicar", "defesa"} and stage != "autuacao":
             self.add_error("stage", "Selecione a notificação de autuação para esta ação.")
         if op == "plan" and values.get("next_action") in {"pagar", "recurso"} and stage != "penalidade":
@@ -68,7 +102,7 @@ class FineWorkflowForm(forms.Form):
         if op == "protocol":
             kind = values.get("protocol_kind")
             if kind and stage != ("penalidade" if kind == "recurso" else "autuacao"):
-                self.add_error("stage", "Selecione o documento correspondente ao protocolo.")
+                self.add_error(None, "Registre a notificação correspondente antes de informar o protocolo.")
         if op == "pay":
             if values.get("paid_on") and values["paid_on"] > timezone.localdate():
                 self.add_error("paid_on", "A data do pagamento ainda não ocorreu.")
@@ -78,17 +112,51 @@ class FineWorkflowForm(forms.Form):
             self.add_error("proof", "Use o comprovante apenas para registrar pagamento.")
         return values
 
+    def tracking_updates(self):
+        v = self.cleaned_data
+        op = v["operation"]
+        data = dict(self.tracking)
+        def keep(keys):
+            for key in keys:
+                val = v.get(key)
+                if val is not None:
+                    data[key] = val.isoformat() if isinstance(val, date) else val
+        if op == "notice":
+            data[v["stage"] + "_received_on"] = v["received_on"].isoformat()
+            keep(("indicated_due", "defense_due") if v["stage"] == "autuacao" else ("appeal_due", "discount_due"))
+        elif op == "contact":
+            keep(("contacted_on",))
+        elif op == "protocol" and v.get("filed_on"):
+            data[v["protocol_kind"] + "_filed_on"] = v["filed_on"].isoformat()
+            data[v["protocol_kind"] + "_reference"] = v["protocol_ref"]
+        elif op == "review":
+            keep(("reviewed_on", "review_result", "nic_reference"))
+        return data
+
     def updates(self):
         v = self.cleaned_data
         op = v["operation"]
+        if op in {"notice", "contact", "review"}:
+            state = workflow_bucket(self.fine)
+            changed = {"workflow_state": state, "workflow_stage": v["stage"]}
+            if op == "review" and v["review_result"] == "open":
+                changed.update(workflow_state=A_RESOLVER, next_action="pagar", action_deadline=None)
+            if op == "notice" or (op == "contact" and state == A_RESOLVER):
+                data = self.tracking_updates()
+                keys = (("indicated_due", "indicar"), ("defense_due", "defesa")) if v["stage"] == "autuacao" else (("appeal_due", "recurso"), ("discount_due", "pagar"))
+                choices = sorted((data[key], name) for key, name in keys if data.get(key) and not data.get(name + "_filed_on"))
+                if choices and state == A_RESOLVER:
+                    deadline, name = choices[0]
+                    changed.update(next_action=name, action_deadline=date.fromisoformat(deadline))
+            return changed
         state = {"plan": A_RESOLVER, "protocol": EM_ANDAMENTO, "pay": PAGAS, "close": ENCERRADAS}[op]
         return {
             "workflow_state": state,
             "workflow_stage": v["stage"],
             "next_action": v["next_action"] if op == "plan" else "",
             "action_deadline": v["deadline"] if op == "plan" else None,
-            "protocol_kind": v["protocol_kind"] if op == "protocol" else "",
-            "protocol_reference": v["protocol_ref"] if op == "protocol" else "",
+            "protocol_kind": v["protocol_kind"] if op == "protocol" else getattr(self.fine, "protocol_kind", ""),
+            "protocol_reference": v["protocol_ref"] if op == "protocol" else getattr(self.fine, "protocol_reference", ""),
             "payment_amount": v["paid_amount"] if op == "pay" else None,
             "payment_on": v["paid_on"] if op == "pay" else None,
             "closure_reason": v["closure"] if op == "close" else "",

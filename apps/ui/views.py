@@ -2162,7 +2162,7 @@ def fine_create(request):
 @login_required
 @module_permission("fleet.change_vehiclefine")
 def fine_edit(request, pk):
-    from urllib.parse import urlsplit
+    from urllib.parse import urlencode, urlsplit
     from apps.fleet.fine_workflow import LABELS
     from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, VehicleFineProtocol, AuditLog
     from .fine_workflow import FineWorkflowForm
@@ -2183,10 +2183,30 @@ def fine_edit(request, pk):
         validate_vehicle_scope(request.user, fine.vehicle, request.GET.get("sector"))
         baseline = fine.updated_at.isoformat()
         is_post = request.method == "POST"
+        events = AuditLog.objects.filter(entity_type="vehicle_fine", entity_id=fine.pk,
+                                         action="FLUXO DE MULTA").order_by("-created_at", "-pk")
+        previous = events.filter(new_values__acompanhamento__isnull=False).values_list("new_values", flat=True).first()
+        tracking = (previous or {}).get("acompanhamento") or {}
+        if fine.flow_key == "pagas":
+            initial_operation = "pay"
+        elif fine.flow_key == "encerradas":
+            initial_operation = "close"
+        elif tracking.get("review_result") == "open":
+            initial_operation = "pay"
+        elif fine.workflow_stage == "autuacao" and not tracking.get("contacted_on"):
+            initial_operation = "contact"
+        elif fine.workflow_stage == "autuacao":
+            initial_operation = "protocol"
+        elif fine.workflow_stage == "penalidade":
+            initial_operation = "pay"
+        else:
+            initial_operation = "notice"
+        initial = {**tracking, "operation": initial_operation, "baseline": baseline,
+                   "stage": fine.workflow_stage, "deadline": fine.action_deadline,
+                   "next_action": fine.next_action or "triagem",
+                   "received_on": tracking.get(fine.workflow_stage + "_received_on")}
         form = FineWorkflowForm(request.POST if is_post else None, request.FILES if is_post else None,
-                                fine=fine, initial={"baseline": baseline, "stage": fine.workflow_stage,
-                                                    "deadline": fine.action_deadline,
-                                                    "next_action": fine.next_action or "triagem"})
+                                fine=fine, initial=initial, tracking=tracking, guided=True)
         if is_post and form.is_valid():
             if form.cleaned_data["baseline"] != baseline:
                 form.add_error(None, "O registro mudou enquanto estava aberto. Reabra o auto antes de salvar.")
@@ -2195,8 +2215,10 @@ def fine_edit(request, pk):
                 event = form.cleaned_data["operation"]
                 # Mantém integração com os relatórios fora do módulo sem expor os nomes antigos.
                 old_name = {"plan": "Pendente", "protocol": ("Recurso" if update["protocol_kind"] == "recurso" else "Em análise"),
-                            "pay": "Paga", "close": ("Cancelada" if update["closure_reason"] == "cancelada" else "Encerrada")}[event]
-                compatible = VehicleFineStatus.objects.filter(name__iexact=old_name).order_by("pk").first()
+                            "pay": "Paga", "close": ("Cancelada" if update["closure_reason"] == "cancelada" else "Encerrada")}.get(event)
+                if event == "review" and form.cleaned_data["review_result"] == "open":
+                    old_name = "Pendente"
+                compatible = VehicleFineStatus.objects.filter(name__iexact=old_name).order_by("pk").first() if old_name else None
                 if event == "protocol":
                     update["internal_protocol_number"] = VehicleFineProtocol.objects.create(fine=fine).number
                 before = {"status": fine.flow_label, "prazo": fine.action_deadline,
@@ -2212,17 +2234,31 @@ def fine_edit(request, pk):
                                         entity_type="vehicle_fine", entity_id=fine.pk,
                                         old_values={k: str(v) if v is not None else "" for k, v in before.items()},
                                         new_values={**{k: str(v) if v is not None else "" for k, v in update.items()},
-                                                    "status": LABELS[update["workflow_state"]]},
+                                                    "status": LABELS[update["workflow_state"]],
+                                                    "acompanhamento": form.tracking_updates(), "evento": event},
                                         reason=form.cleaned_data["reason"])
                 if event == "protocol":
                     messages.success(request, f"Protocolo interno gerado: {fine.internal_protocol_number}.")
                 else:
                     messages.success(request, "Acompanhamento atualizado.")
-                return redirect(return_url)
-        history = AuditLog.objects.filter(entity_type="vehicle_fine", entity_id=fine.pk,
-                                          action="FLUXO DE MULTA").order_by("-created_at")[:12]
+                return redirect(request.path + "?" + urlencode({"voltar": return_url}) if event in {"notice", "contact", "review", "protocol"} else return_url)
+        history = events[:12]
+        from datetime import date
+        from apps.fleet.fine_workflow import deadline_flag
+        deadlines = []
+        for key, label in (("indicated_due", "Indicação do condutor"), ("defense_due", "Defesa prévia"),
+                           ("appeal_due", "Recurso"), ("discount_due", "Pagamento com desconto")):
+            value = tracking.get(key)
+            if value:
+                day = date.fromisoformat(value)
+                filed = {"indicated_due": "indicar_filed_on", "defense_due": "defesa_filed_on",
+                         "appeal_due": "recurso_filed_on"}.get(key)
+                flag = "Protocolado" if filed and tracking.get(filed) else deadline_flag(day, timezone.localdate())
+                deadlines.append((label, day, flag))
         return render(request, "ui/fine_status_update.html", {
             "fine": fine, "form": form, "history": history, "return_url": return_url,
+            "tracking": {key: (date.fromisoformat(value) if value and key.endswith("_on") else value)
+                         for key, value in tracking.items()}, "deadlines": deadlines,
             "finished": fine.workflow_state in {"pagas", "encerradas"},
         })
 

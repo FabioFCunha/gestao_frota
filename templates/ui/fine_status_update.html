@@ -23,20 +23,52 @@
 .fc .fc-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:4px}
 .fc .errorlist{color:#9d1932;margin:0 0 6px;padding-left:20px}
 @media(max-width:480px){.fc{margin-block-start:16px;gap:16px}.fc .fc-grid{gap:16px}.fc .fc-head>a{flex:1 1 100%;text-align:center}.fc .fc-actions>*{flex:1 1 auto;text-align:center}}
+
+.fc [hidden]{display:none!important}
+.fc .stepbar{display:flex;gap:8px;flex-wrap:wrap;padding:7px;background:#eef3fb;border-radius:12px}
+.fc .stepbar button{flex:1 1 170px;min-height:46px;border:1px solid #c3d5ec;border-radius:8px;background:#fff;color:#183e70;padding:8px;font:inherit;font-weight:700}
+.fc .stepbar button[aria-pressed=true]{background:#1e53a0;color:#fff}
+.fc .fc-deadlines{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px}
+.fc .fc-deadline{border:1px solid #dce6f1;border-radius:10px;background:#fff;padding:12px;display:grid;gap:5px}
+.fc .fc-deadline strong{font-size:1.15rem}
+.fc .fc-warn{color:#744410;font-weight:700}
+.fc .action-box{border-left:4px solid #285db0}
+.fc .fc-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px}
+.fc-dialog{width:min(100% - 28px,1120px);max-height:94dvh;max-width:none;padding:24px;border:1px solid #dbe6f2;border-radius:16px;overflow:auto;background:#f8faff}
+.fc-dialog::backdrop{background:#112945a0}
+.fc-dialog .fc{margin:0;max-width:none}
 </style>
+<dialog id="fine-follow-dialog" class="fc-dialog" aria-labelledby="fine-follow-title" open>
 <div class="fc">
     <div class="fc-head">
-        <div><small>Infrações da frota · {{ fine.agency|default:"Órgão não informado" }}</small><h2>Auto {{ fine.auto_number }}</h2>
+        <div><small>Infrações da frota · {{ fine.agency|default:"Órgão não informado" }}</small><h2 id="fine-follow-title">Acompanhar auto · {{ fine.auto_number }}</h2>
         <p>Registrado em {{ fine.date|date:"d/m/Y" }}{% if fine.amount is not None %} · R$ {{ fine.amount|floatformat:"2g" }}{% endif %}</p></div>
         <a href="{{ return_url }}" class="secondary-action">Voltar à lista</a>
     </div>
+    {% if deadlines %}
+    <div class="fc-deadlines" aria-label="Prazos do auto">
+        {% for name, day, flag in deadlines %}
+            <div class="fc-deadline"><small>{{ name }}</small><strong>{{ day|date:"d/m/Y" }}</strong>
+            {% if flag %}<small{% if flag == "Prazo vencido" %} class="fc-warn"{% endif %}>{{ flag }}</small>{% endif %}</div>
+        {% endfor %}
+    </div>
+    {% endif %}
     <div class="fc-grid">
         <section class="fc-panel">
             <h3>Acompanhamento do auto</h3>
-            <div class="fc-current"><small>Situação atual</small><strong>{{ fine.flow_label }}</strong></div>
+            <div class="fc-current action-box"><small>Situação atual</small><strong>{{ fine.flow_label }}</strong>
+            {% if tracking.review_result == "open" and not finished %}<p>Próxima ação: consultar a guia atualizada e providenciar o pagamento.</p>{% endif %}</div>
             <div class="fc-summary">
             <p><b>Documento:</b> {{ fine.get_workflow_stage_display }}</p>
             {% if fine.action_label %}<p><b>Próxima ação:</b> {{ fine.action_label }}<br><b>Prazo:</b> {{ fine.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if fine.action_deadline and fine.deadline_alert %} · {{ fine.deadline_alert }}{% endif %}</p>{% endif %}
+            {% if tracking.autuacao_received_on %}<p><b>Autuação recebida em:</b> {{ tracking.autuacao_received_on|date:"d/m/Y" }}</p>{% endif %}
+            {% if tracking.penalidade_received_on %}<p><b>Penalidade recebida em:</b> {{ tracking.penalidade_received_on|date:"d/m/Y" }}</p>{% endif %}
+            {% if tracking.contacted_on %}<p><b>Motorista comunicado em:</b> {{ tracking.contacted_on|date:"d/m/Y" }}</p>{% endif %}
+            {% if tracking.indicar_filed_on %}<p><b>Indicação protocolada em:</b> {{ tracking.indicar_filed_on|date:"d/m/Y" }} · {{ tracking.indicar_reference }}</p>{% endif %}
+            {% if tracking.defesa_filed_on %}<p><b>Defesa protocolada em:</b> {{ tracking.defesa_filed_on|date:"d/m/Y" }} · {{ tracking.defesa_reference }}</p>{% endif %}
+            {% if tracking.recurso_filed_on %}<p><b>Recurso protocolado em:</b> {{ tracking.recurso_filed_on|date:"d/m/Y" }} · {{ tracking.recurso_reference }}</p>{% endif %}
+            {% if tracking.reviewed_on %}<p><b>Multa conferida em:</b> {{ tracking.reviewed_on|date:"d/m/Y" }} · {% if tracking.review_result == "open" %}Penalidade em aberto{% else %}Situação não confirmada{% endif %}</p>{% endif %}
+            {% if tracking.nic_reference %}<p><b>Número do auto NIC:</b> {{ tracking.nic_reference }}</p>{% endif %}
             {% if fine.protocol_label %}<p><b>Protocolo:</b> {{ fine.protocol_label }}{% if fine.internal_protocol_number %}<br><strong>Protocolo interno:</strong> {{ fine.internal_protocol_number }}{% endif %}{% if fine.protocol_reference %}<br><strong>Protocolo do órgão:</strong> {{ fine.protocol_reference }}{% endif %}</p>{% endif %}
             {% if fine.closure_label %}<p><b>Motivo:</b> {{ fine.closure_label }}</p>{% endif %}
             {% if fine.payment_on %}<p><b>Pagamento:</b> R$ {{ fine.payment_amount|floatformat:"2g" }} · {{ fine.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' fine.pk %}">Baixar comprovante</a></p>{% endif %}
@@ -46,13 +78,32 @@
                 {% csrf_token %}{{ form.baseline }}
                 <input type="hidden" name="voltar" value="{{ return_url }}">
                 {{ form.non_field_errors }}{{ form.baseline.errors }}
+                <div class="stepbar" aria-label="Etapas do acompanhamento" hidden>
+                    <button type="button" data-op="notice">1. Notificação</button>
+                    <button type="button" data-op="contact">2. Condutor</button>
+                    <button type="button" data-op="pay">3. Recurso e pagamento</button>
+                    <button type="button" data-op="review">Conferir multa antiga</button>
+                </div>
                 <div class="fc-next fc-field">{{ form.operation.as_field_group }}</div>
-                <div class="fc-field">{{ form.stage.as_field_group }}</div>
-                <div data-event="plan"><div class="fc-field">{{ form.next_action.as_field_group }}</div><div class="fc-field">{{ form.deadline.as_field_group }}<small class="fc-help">Informe o prazo que consta na notificação.</small></div></div>
-                <div data-event="protocol"><div class="fc-field">{{ form.protocol_kind.as_field_group }}<p class="fc-help">O protocolo interno será gerado ao salvar.</p></div></div>
-                <div data-event="pay"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div><div class="fc-field">{{ form.proof.as_field_group }}</div></div>
-                <div data-event="close"><div class="fc-field">{{ form.closure.as_field_group }}</div></div>
-                <div class="fc-field">{{ form.reason.as_field_group }}</div>
+                <div class="fc-field" data-fields="notice plan">{{ form.stage.as_field_group }}</div>
+                <div data-event="notice">
+                    <div class="fc-field">{{ form.received_on.as_field_group }}</div>
+                    <div class="fc-pair" data-stage="autuacao"><div class="fc-field">{{ form.indicated_due.as_field_group }}</div><div class="fc-field">{{ form.defense_due.as_field_group }}</div></div>
+                    <div class="fc-pair" data-stage="penalidade"><div class="fc-field">{{ form.appeal_due.as_field_group }}</div><div class="fc-field">{{ form.discount_due.as_field_group }}</div></div>
+                    <p class="fc-help">Informe apenas os prazos que constam na notificação.</p>
+                </div>
+                <div data-event="contact"><div class="fc-field">{{ form.contacted_on.as_field_group }}</div><p class="fc-help">Comunicar não substitui a indicação ao órgão. Se a indicação já foi enviada, escolha “Registrar envio” e informe o protocolo.</p></div>
+                <div data-event="review">
+                    <p>Use este atalho quando os prazos de indicação ou recurso já passaram. Isso não registra comunicação retroativa nem encerra a multa.</p>
+                    <div class="fc-pair"><div class="fc-field">{{ form.reviewed_on.as_field_group }}</div><div class="fc-field">{{ form.review_result.as_field_group }}</div></div>
+                    <div class="fc-field">{{ form.nic_reference.as_field_group }}</div>
+                    <p class="fc-help">Se já foi paga, escolha “Registrar pagamento”. Use “Encerrar sem pagamento” apenas se o órgão confirmou o encerramento.</p>
+                </div>
+                <div data-event="plan"><div class="fc-field">{{ form.next_action.as_field_group }}</div><div class="fc-field">{{ form.deadline.as_field_group }}</div></div>
+                <div data-event="protocol"><div class="fc-field">{{ form.protocol_kind.as_field_group }}</div><div class="fc-pair"><div class="fc-field">{{ form.filed_on.as_field_group }}</div><div class="fc-field">{{ form.protocol_ref.as_field_group }}</div></div><p class="fc-help">Informe o protocolo do órgão. O Transfrota gera seu próprio número ao salvar e não envia nada ao órgão.</p></div>
+                <div data-event="pay"><div class="fc-pair"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div></div><div class="fc-field">{{ form.proof.as_field_group }}</div></div>
+                <div data-event="close"><div class="fc-field">{{ form.closure.as_field_group }}</div><p class="fc-help">O documento recebido permanece como está. Registre a decisão do órgão em uma frase curta; não é preciso inventar um protocolo.</p></div>
+                <div class="fc-field"><label for="{{ form.reason.id_for_label }}" id="follow-reason-label">Observação (opcional)</label>{{ form.reason.errors }}{{ form.reason }}</div>
                 <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit">Salvar acompanhamento</button></div>
             </form>
             {% endif %}
@@ -69,19 +120,47 @@
         </section>
     </div>
 </div>
+</dialog>
 <script>
 (() => {
+    const dialog = document.getElementById("fine-follow-dialog");
+    if (dialog.showModal) {
+        dialog.removeAttribute("open");
+        dialog.showModal();
+        dialog.addEventListener("cancel", event => {
+            event.preventDefault();
+            location.assign(dialog.querySelector("a").href);
+        });
+    }
     const op = document.getElementById("id_operation");
     if (!op) return;
-    const sections = document.querySelectorAll(".fc-form [data-event]");
+    const stage = document.getElementById("id_stage");
+    const tabs = dialog.querySelector(".stepbar");
+    const buttons = [...tabs.querySelectorAll("button")];
+    const sections = dialog.querySelectorAll("[data-event], [data-fields], [data-stage]");
     const update = () => {
         sections.forEach(section => {
-            const visible = section.dataset.event === op.value;
+            const visible = section.dataset.stage ? op.value === "notice" && stage.value === section.dataset.stage
+                : section.dataset.fields ? section.dataset.fields.split(" ").includes(op.value)
+                : section.dataset.event === op.value;
             section.hidden = !visible;
-            section.querySelectorAll("input,select").forEach(field => field.disabled = !visible);
+            section.querySelectorAll("input,select,textarea").forEach(field => field.disabled = !visible);
         });
+        buttons.forEach(button => {
+            const group = {contact:["contact"], pay:["pay","close"], notice:["notice","plan"], review:["review"]};
+            const protocolKind = document.getElementById("id_protocol_kind").value;
+            const selected = op.value === "protocol" ? button.dataset.op === (protocolKind === "recurso" ? "pay" : "contact") : group[button.dataset.op].includes(op.value);
+            button.setAttribute("aria-pressed", String(selected));
+        });
+        document.getElementById("follow-reason-label").textContent = op.value === "close" ? "Referência da decisão" : "Observação (opcional)";
     };
-    op.addEventListener("change", update);
+    tabs.hidden = false;
+    buttons.forEach(button => button.addEventListener("click", () => {
+        op.value = button.dataset.op;
+        update();
+        op.focus();
+    }));
+    dialog.addEventListener("change", update);
     update();
 })();
 </script>

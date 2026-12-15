@@ -72,3 +72,50 @@ class FineWorkflowTests(SimpleTestCase):
         self.assertEqual(reverse("fine_list"), "/multas/")
         for filename in ("fine_status_update", "fine_list", "dossier"):
             get_template(f"ui/{filename}.html")
+
+    def guided(self, operation, tracking=None, **fields):
+        return FineWorkflowForm(
+            {"operation": operation, "baseline": "snapshot", **fields},
+            fine=self.fine, tracking=tracking, guided=True,
+        )
+
+    def test_review_old_penalty_without_inventing_notice_or_payment(self):
+        form = self.guided("review", reviewed_on="2026-12-01", review_result="open", nic_reference="NIC-DEMO")
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.updates(), {"workflow_state": A_RESOLVER, "workflow_stage": "penalidade",
+                                          "next_action": "pagar", "action_deadline": None})
+        self.assertEqual(form.tracking_updates()["nic_reference"], "NIC-DEMO")
+        self.assertNotIn("contacted_on", form.tracking_updates())
+        self.assertNotIn("payment_on", form.updates())
+
+    def test_uncertain_old_review_does_not_confirm_a_debt(self):
+        form = self.guided("review", reviewed_on="2026-12-01", review_result="unknown")
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.updates()["workflow_stage"], "")
+        self.assertNotIn("next_action", form.updates())
+
+    def test_contact_and_indication_are_separate(self):
+        self.fine.workflow_stage = "autuacao"
+        form = self.guided("contact", contacted_on="2026-12-02", tracking={"defense_due": "2026-12-28"})
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.tracking_updates(), {"contacted_on": "2026-12-02", "defense_due": "2026-12-28"})
+        form = self.guided("protocol", protocol_kind="indicar", filed_on="2026-12-04", protocol_ref="ORG-DEMO",
+                           tracking=form.tracking_updates())
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.tracking_updates()["indicar_reference"], "ORG-DEMO")
+        self.assertEqual(form.tracking_updates()["defense_due"], "2026-12-28")
+
+    def test_dual_deadlines_are_stored_without_inference(self):
+        form = self.guided("notice", stage="autuacao", received_on="2026-12-01",
+                           indicated_due="2026-12-27", defense_due="2026-12-28")
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.tracking_updates()["defense_due"], "2026-12-28")
+        self.assertEqual(form.updates()["action_deadline"], date(2026, 12, 27))
+        self.assertNotIn("discount_due", form.tracking_updates())
+
+    def test_close_preserves_document_and_needs_confirmed_outcome(self):
+        self.fine.workflow_stage = "penalidade"
+        self.assertIn("closure", self.guided("close").errors)
+        form = self.guided("close", stage="autuacao", closure="cancelada", reason="Decisão recebida do órgão")
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.updates()["workflow_stage"], "penalidade")
