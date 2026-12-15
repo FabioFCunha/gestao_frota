@@ -25,6 +25,14 @@
 .fd .fd-table{min-width:730px;width:100%}.fd .fd-table td:last-child{white-space:nowrap}.fd .fd-pager{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
 @media(max-width:850px){.fd .fd-split{grid-template-columns:1fr}}
 @media(max-width:500px){.fd .fd-cards,.fd .fd-chips{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fd .fd-money-grid{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.fd .fd-money{padding:clamp(14px,2.3vw,24px);border:1px solid var(--money-line);border-radius:17px;background:var(--money-bg);color:var(--money-ink);display:grid;gap:9px;align-content:start}
+.fd .fd-money[data-tone=pending]{--money-bg:#fff1d5;--money-line:#efc681;--money-ink:#743b00}
+.fd .fd-money[data-tone=paid]{--money-bg:#e3f7ed;--money-line:#a3d6b9;--money-ink:#105734}
+.fd .fd-money[data-tone=total]{--money-bg:#e3edff;--money-line:#a9bff0;--money-ink:#153f91}
+.fd .fd-money b{font-weight:750;font-size:1rem}.fd .fd-money strong{font-size:clamp(1.65rem,3.35vw,3.1rem);line-height:1.08;letter-spacing:-.04em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fd .fd-money small{color:inherit;line-height:1.35}.fd .fd-money-note{margin-top:9px}
+@media(max-width:700px){.fd .fd-money-grid{grid-template-columns:1fr}.fd .fd-money strong{font-size:clamp(1.85rem,7vw,2.65rem)}}
 </style>
 <div class="fd">
     <section class="fd-hero">
@@ -42,10 +50,21 @@
         {% if q or month or agency or status %}<a class="secondary-action" href="{{ clear_url }}">Limpar busca</a>{% endif %}
     </form>
 
+    <section aria-label="Resumo financeiro">
+        <div class="fd-money-grid">
+            {% for card in finance %}
+            <article class="fd-money" data-tone="{{ card.tone }}">
+                <b>{{ card.label }}</b>
+                <strong>{% if card.value is not None %}R$ {{ card.value|floatformat:"2g" }}{% elif card.count %}Não informado{% else %}R$ 0,00{% endif %}</strong>
+                <small>{{ card.detail }}</small>
+            </article>
+            {% endfor %}
+        </div>
+        <p class="fd-money-note"><small>Valores cadastrados por auto, não saldo de cobrança nem comprovante de pagamento. Os cartões acompanham busca, mês e órgão.</small></p>
+    </section>
     <section class="fd-cards" aria-label="Totais da seleção">
         <div class="fd-card"><small>Autos cadastrados</small><strong>{{ summary.total }}</strong></div>
         <div class="fd-card"><small>Veículos com autos</small><strong>{{ summary.vehicles }}</strong></div>
-        <div class="fd-card"><small>Valor dos autos</small><strong>{% if summary.amount is not None %}R$ {{ summary.amount|floatformat:"2g" }}{% else %}Não informado{% endif %}</strong><small>Não equivale ao saldo a pagar</small></div>
     </section>
 
     <section class="fd-panel" aria-label="Situação das multas">
