@@ -1469,11 +1469,8 @@ def fine_list(request):
     else:
         month = ""
 
-    state_rows = list(qs.order_by().values("status__name").annotate(total=Count("pk")))
-    status_counts = {r["status__name"]: r["total"] for r in state_rows}
-    preferred = ["Pendente", "Em análise", "Recurso", "OFICIO RECEBIDO", "VERIFICAR", "Paga", "Encerrada", "Cancelada"]
-    all_states = preferred + sorted(set(status_counts) - set(preferred))
-    if status not in all_states:
+    from apps.fleet.fine_workflow import LABELS, PAGAS, ENCERRADAS, bucket_filter
+    if status not in LABELS:
         status = ""
 
     def filter_url(**override):
@@ -1486,31 +1483,33 @@ def fine_list(request):
                 query.pop(k, None)
         return reverse("fine_list") + ("?" + query.urlencode() if query else "")
 
-    display_names = {"OFICIO RECEBIDO": "Ofício recebido", "VERIFICAR": "Verificar"}
-    stats = [{"name": n, "label": display_names.get(n, n), "total": status_counts.get(n, 0),
-              "url": filter_url(situacao="" if status == n else n), "selected": status == n}
-             for n in all_states]
-    # Monetary cards follow search/month/agency, but always show the three buckets
-    # together even while the operator drills down into one status.
-    paid = Q(status__name__iexact="Paga")
-    pending = ~(paid | Q(status__name__iexact="Cancelada") | Q(status__name__iexact="Encerrada"))
+    counts = qs.aggregate(**{f"n{i}": Count("pk", filter=bucket_filter(key)) for i, key in enumerate(LABELS)})
+    stats = [{"name": key, "label": label, "total": counts[f"n{i}"],
+              "url": filter_url(situacao=key), "selected": status == key}
+             for i, (key, label) in enumerate(LABELS.items())]
+    paid = bucket_filter(PAGAS)
+    penalty = Q(workflow_stage="penalidade")
+    pending = penalty & ~paid & ~bucket_filter(ENCERRADAS)
+    verified_paid = paid & Q(payment_amount__isnull=False)
     money = qs.aggregate(
         pending=Sum("amount", filter=pending),
         pending_count=Count("pk", filter=pending),
-        paid=Sum("amount", filter=paid),
-        paid_count=Count("pk", filter=paid),
-        accumulated=Sum("amount"),
-        accumulated_count=Count("pk"),
+        paid=Sum("payment_amount", filter=verified_paid),
+        paid_count=Count("pk", filter=verified_paid),
+        accumulated=Sum("amount", filter=penalty),
+        accumulated_count=Count("pk", filter=penalty),
+        unclassified_count=Count("pk", filter=Q(workflow_stage="", amount__isnull=False)),
+        unclassified=Sum("amount", filter=Q(workflow_stage="", amount__isnull=False)),
     )
     finance = [
         {"label": "Valor pendente", "tone": "pending", "value": money["pending"],
-         "count": money["pending_count"], "detail": "Autos não pagos, não cancelados e não encerrados"},
+         "count": money["pending_count"], "detail": "Penalidades registradas e não quitadas, inclusive em recurso"},
         {"label": "Valor pago", "tone": "paid", "value": money["paid"],
-         "count": money["paid_count"], "detail": "Valor cadastrado dos autos marcados como pagos"},
+         "count": money["paid_count"], "detail": "Pagamentos registrados com comprovante"},
         {"label": "Valor acumulado", "tone": "total", "value": money["accumulated"],
-         "count": money["accumulated_count"], "detail": "Valor original de todos os autos, inclusive encerrados e cancelados"},
+         "count": money["accumulated_count"], "detail": "Valor original das penalidades confirmadas"},
     ]
-    scoped = qs.filter(status__name=status) if status else qs
+    scoped = qs.filter(bucket_filter(status))
     summary = scoped.aggregate(total=Count("pk"), vehicles=Count("vehicle_id", distinct=True))
     timeline = list(scoped.annotate(bucket=TruncMonth("date")).values("bucket")
                     .annotate(total=Count("pk")).order_by("-bucket")[:12])[::-1]
@@ -1533,13 +1532,16 @@ def fine_list(request):
                  queryset=VehicleDriverAssignment.objects.filter(is_active=True).select_related("driver"),
                  to_attr="active_driver_assignments"),
     ).order_by("-date", "-pk")
+    if status == "a-resolver":
+        listing = listing.order_by(models.F("action_deadline").asc(nulls_last=True), "-date", "-pk")
     page = Paginator(listing, 25).get_page(request.GET.get("page"))
     params = request.GET.copy()
     params.pop("page", None)
     return render(request, "ui/fine_list.html", {
         "fines": page.object_list, "page": page, "page_query": params.urlencode(),
         "q": q, "month": month, "months": months, "agency": agency, "agencies": agencies,
-        "status": status, "stats": stats, "summary": summary, "timeline": timeline,
+        "status": status, "status_label": LABELS[status], "stats": stats, "summary": summary, "timeline": timeline,
+        "unclassified_count": money["unclassified_count"], "unclassified_amount": money["unclassified"],
         "by_agency": by_agency, "peaks": peaks, "finance": finance, "clear_url": reverse("fine_list") + ("?sector="+sector if sector in ("adm","lei-seca") else ""),
     })
 
@@ -2131,7 +2133,15 @@ def fine_create(request):
             fine = form.save(commit=False)
             if linked_vehicle:
                 fine.vehicle = linked_vehicle
+            from apps.fleet.models import VehicleFineStatus
+            fine.status = VehicleFineStatus.objects.filter(name__iexact="Pendente").order_by("pk").first()
+            if fine.status is None:
+                form.add_error(None, "Não foi possível iniciar o acompanhamento. Procure a administração.")
+                return render(request, "ui/form.html", {"form": form, "title": "Cadastrar notificação ou multa",
+                              "linked_vehicle": linked_vehicle, "back_url": "fine_list"})
             fine.created_by = request.user
+            fine.workflow_state = "a-resolver"
+            fine.next_action = "triagem"
             fine.save()
             messages.success(request, 'Multa cadastrada com sucesso!')
             return redirect('vehicle_dossier', pk=linked_vehicle.pk) if linked_vehicle else redirect('fine_list')
@@ -2153,15 +2163,9 @@ def fine_create(request):
 @module_permission("fleet.change_vehiclefine")
 def fine_edit(request, pk):
     from urllib.parse import urlsplit
-    from django import forms
-    from django.db import transaction
-    from apps.fleet.models import VehicleFine, AuditLog
-    from .forms import FineStatusForm
-
-    class StatusUpdateForm(FineStatusForm):
-        reason = forms.CharField(label="Motivo ou referência", max_length=500,
-                                 widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Ex.: recurso protocolado, com referência do processo."}))
-        baseline = forms.CharField(widget=forms.HiddenInput)
+    from apps.fleet.fine_workflow import LABELS
+    from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, AuditLog
+    from .fine_workflow import FineWorkflowForm
 
     fallback = reverse("fine_list")
     target = request.POST.get("voltar") if request.method == "POST" else request.GET.get("voltar")
@@ -2177,33 +2181,61 @@ def fine_edit(request, pk):
             qs = qs.select_for_update(of=("self",))
         fine = get_object_or_404(qs, pk=pk)
         validate_vehicle_scope(request.user, fine.vehicle, request.GET.get("sector"))
-        old_status = fine.status
-        form = StatusUpdateForm(request.POST if request.method == "POST" else None, instance=fine,
-                                initial={"baseline": str(old_status.pk)})
-        form.fields["status"].queryset = form.fields["status"].queryset.filter(active=True)
-        if request.method == "POST" and form.is_valid():
-            if form.cleaned_data["baseline"] != str(old_status.pk):
-                form.add_error(None, "A situação mudou desde que você abriu a página. Reabra esta multa antes de tentar novamente.")
-            elif form.cleaned_data["status"].pk == old_status.pk:
-                form.add_error("status", "Escolha uma situação diferente da atual.")
+        baseline = fine.updated_at.isoformat()
+        is_post = request.method == "POST"
+        form = FineWorkflowForm(request.POST if is_post else None, request.FILES if is_post else None,
+                                fine=fine, initial={"baseline": baseline, "stage": fine.workflow_stage,
+                                                    "deadline": fine.action_deadline,
+                                                    "next_action": fine.next_action or "triagem"})
+        if is_post and form.is_valid():
+            if form.cleaned_data["baseline"] != baseline:
+                form.add_error(None, "O registro mudou enquanto estava aberto. Reabra o auto antes de salvar.")
             else:
-                new_status = form.cleaned_data["status"]
-                fine.status = new_status
-                fine.save(update_fields=["status", "updated_at"])
-                AuditLog.objects.create(user=request.user, module="veículos", action="ALTERAÇÃO DE MULTA",
+                update = form.updates()
+                event = form.cleaned_data["operation"]
+                # Mantém integração com os relatórios fora do módulo sem expor os nomes antigos.
+                old_name = {"plan": "Pendente", "protocol": ("Recurso" if update["protocol_kind"] == "recurso" else "Em análise"),
+                            "pay": "Paga", "close": ("Cancelada" if update["closure_reason"] == "cancelada" else "Encerrada")}[event]
+                compatible = VehicleFineStatus.objects.filter(name__iexact=old_name).order_by("pk").first()
+                before = {"status": fine.flow_label, "prazo": fine.action_deadline,
+                          "etapa": fine.workflow_stage, "proxima_acao": fine.next_action}
+                for key, val in update.items():
+                    setattr(fine, key, val)
+                if compatible:
+                    fine.status = compatible
+                fine.save(update_fields=[*update, "status", "updated_at"])
+                if event == "pay":
+                    VehicleFinePaymentEvidence.objects.create(fine=fine, pdf=form.cleaned_data["proof"].read())
+                AuditLog.objects.create(user=request.user, module="veículos", action="FLUXO DE MULTA",
                                         entity_type="vehicle_fine", entity_id=fine.pk,
-                                        old_values={"status": old_status.name},
-                                        new_values={"status": new_status.name},
+                                        old_values={k: str(v) if v is not None else "" for k, v in before.items()},
+                                        new_values={**{k: str(v) if v is not None else "" for k, v in update.items()},
+                                                    "status": LABELS[update["workflow_state"]]},
                                         reason=form.cleaned_data["reason"])
-                messages.success(request, "Situação da multa atualizada.")
+                messages.success(request, "Acompanhamento atualizado.")
                 return redirect(return_url)
-        # ModelForm validation can change its in-memory instance even when nothing was saved.
-        fine.status = old_status
-        history = list(AuditLog.objects.filter(entity_type="vehicle_fine", entity_id=fine.pk,
-                                                action="ALTERAÇÃO DE MULTA").order_by("-created_at")[:12])
+        history = AuditLog.objects.filter(entity_type="vehicle_fine", entity_id=fine.pk,
+                                          action="FLUXO DE MULTA").order_by("-created_at")[:12]
         return render(request, "ui/fine_status_update.html", {
-            "fine": fine, "form": form, "old_status": old_status, "history": history, "return_url": return_url,
+            "fine": fine, "form": form, "history": history, "return_url": return_url,
+            "finished": fine.workflow_state in {"pagas", "encerradas"},
         })
+
+
+@login_required
+@module_permission("fleet.view_vehiclefine")
+def fine_payment_proof(request, pk):
+    from django.http import HttpResponse
+    from apps.fleet.models import VehicleFine, VehicleFinePaymentEvidence
+
+    fine = get_object_or_404(VehicleFine.objects.select_related("vehicle"), pk=pk)
+    validate_vehicle_scope(request.user, fine.vehicle, request.GET.get("sector"))
+    proof = get_object_or_404(VehicleFinePaymentEvidence, fine=fine)
+    response = HttpResponse(bytes(proof.pdf), content_type="application/octet-stream")
+    response["Content-Disposition"] = 'attachment; filename="comprovante.pdf"'
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @login_required

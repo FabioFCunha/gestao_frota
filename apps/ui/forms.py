@@ -455,13 +455,13 @@ class FineForm(forms.ModelForm):
 
     class Meta:
         model = VehicleFine
-        fields = ['vehicle', 'auto_number', 'agency', 'status', 'date', 'amount', 'due_date', 'notes']
-        labels = {'vehicle':'Placa do veículo','auto_number':'Nº do Auto de Infração','agency':'Órgão Autuador','status':'Situação','date':'Data da Infração','amount':'Valor (R$)','due_date':'Vencimento','notes':'Observações / Processo SEI'}
+        fields = ['vehicle', 'auto_number', 'agency', 'workflow_stage', 'date', 'amount', 'due_date', 'notes']
+        labels = {'vehicle':'Placa do veículo','auto_number':'Nº do Auto de Infração','agency':'Órgão Autuador','workflow_stage':'Documento recebido','date':'Data da Infração','amount':'Valor (R$)','due_date':'Vencimento','notes':'Observações / Processo SEI'}
         widgets = {
             'vehicle': forms.Select(attrs=SELECT),
             'auto_number': forms.TextInput(attrs={**INPUT, 'placeholder':'RA20629234'}),
             'agency': forms.TextInput(attrs={**INPUT, 'placeholder':'SMTR, PRF, DETRO...'}),
-            'status': forms.Select(attrs=SELECT),
+            'workflow_stage': forms.Select(attrs=SELECT),
             'date': forms.DateTimeInput(format='%Y-%m-%dT%H:%M', attrs={**INPUT, 'type':'datetime-local'}),
             'amount': forms.NumberInput(attrs={**INPUT, 'step':'0.01', 'placeholder':'0.00'}),
             'due_date': forms.DateInput(format='%Y-%m-%d', attrs={**INPUT, 'type':'date'}),
@@ -470,6 +470,9 @@ class FineForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not self.instance._state.adding:
+            self.fields["workflow_stage"].disabled = True
+            self.fields["workflow_stage"].help_text = "Atualize o documento em Acompanhar auto."
         self.fields['vehicle'].queryset = Vehicle.objects.filter(active=True).select_related('brand','model').prefetch_related('plate_history').order_by('brand__name','model__name')
         self.fields['vehicle'].label_from_instance = self.label_from_instance
         self.fields['driver'].queryset = Driver.objects.order_by('name')

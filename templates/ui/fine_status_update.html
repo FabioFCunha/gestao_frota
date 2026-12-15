@@ -1,6 +1,6 @@
 {% extends 'ui/base.html' %}
-{% block title %}Mudar situação | Gestão de Frotas{% endblock %}
-{% block heading %}Mudar situação da multa{% endblock %}
+{% block title %}Acompanhar auto | Gestão de Frotas{% endblock %}
+{% block heading %}Acompanhar auto{% endblock %}
 {% block content %}
 <style>
 .fc{--ink:#102341;--muted:#50627b;--line:#dbe6f2;display:grid;gap:18px;color:var(--ink);max-width:1150px}.fc h2,.fc h3,.fc p{margin:0}
@@ -24,34 +24,55 @@
     </div>
     <div class="fc-grid">
         <section class="fc-panel">
-            <h3>Atualizar situação</h3>
-            <div class="fc-current"><small>Situação atual</small><strong>{{ old_status.name }}</strong></div>
-            <form method="post" class="fc-form">
+            <h3>Acompanhamento do auto</h3>
+            <div class="fc-current"><small>Situação atual</small><strong>{{ fine.flow_label }}</strong></div>
+            <p><b>Documento:</b> {{ fine.get_workflow_stage_display }}</p>
+            {% if fine.action_label %}<p><b>Próxima ação:</b> {{ fine.action_label }}<br><b>Prazo:</b> {{ fine.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if fine.action_deadline and fine.deadline_alert %} · {{ fine.deadline_alert }}{% endif %}</p>{% endif %}
+            {% if fine.protocol_label %}<p><b>Protocolo:</b> {{ fine.protocol_label }} · {{ fine.protocol_reference }}</p>{% endif %}
+            {% if fine.closure_label %}<p><b>Motivo:</b> {{ fine.closure_label }}</p>{% endif %}
+            {% if fine.payment_on %}<p><b>Pagamento:</b> R$ {{ fine.payment_amount|floatformat:"2g" }} · {{ fine.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' fine.pk %}">Baixar comprovante</a></p>{% endif %}
+            {% if not finished %}
+            <form method="post" enctype="multipart/form-data" class="fc-form">
                 {% csrf_token %}{{ form.baseline }}
                 <input type="hidden" name="voltar" value="{{ return_url }}">
                 {{ form.non_field_errors }}{{ form.baseline.errors }}
-                <div class="fc-next">
-                    <label for="{{ form.status.id_for_label }}">Nova situação</label>
-                    {{ form.status }}{{ form.status.errors }}
-                </div>
-                <div>
-                    <label for="{{ form.reason.id_for_label }}">Motivo ou referência</label>
-                    {{ form.reason }}{{ form.reason.errors }}
-                    <small>Será registrado no histórico da multa, sem alterar as observações da autuação.</small>
-                </div>
-                <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit">Salvar nova situação</button></div>
+                <div class="fc-next">{{ form.operation.as_field_group }}</div>
+                <div>{{ form.stage.as_field_group }}</div>
+                <div data-event="plan">{{ form.next_action.as_field_group }}{{ form.deadline.as_field_group }}<small>Use o prazo da notificação. Não é calculado pela data da infração.</small></div>
+                <div data-event="protocol">{{ form.protocol_kind.as_field_group }}{{ form.protocol_ref.as_field_group }}</div>
+                <div data-event="pay">{{ form.paid_amount.as_field_group }}{{ form.paid_on.as_field_group }}{{ form.proof.as_field_group }}</div>
+                <div data-event="close">{{ form.closure.as_field_group }}</div>
+                <div>{{ form.reason.as_field_group }}</div>
+                <div class="fc-actions"><a class="secondary-action" href="{{ return_url }}">Cancelar</a><button class="primary-action" type="submit">Salvar acompanhamento</button></div>
             </form>
+            {% endif %}
         </section>
         <section class="fc-panel">
-            <h3>Histórico de situações</h3>
+            <h3>Histórico do acompanhamento</h3>
             <ol class="fc-history">
             {% for entry in history %}
                 <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.old_values.status|default:"Não informada" }} para {{ entry.new_values.status|default:"Não informada" }}</strong><p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
             {% empty %}
-                <li><p>Nenhuma alteração de situação registrada.</p></li>
+                <li><p>Nenhuma ação registrada no novo acompanhamento.</p></li>
             {% endfor %}
             </ol>
         </section>
     </div>
 </div>
+<script>
+(() => {
+    const op = document.getElementById("id_operation");
+    if (!op) return;
+    const sections = document.querySelectorAll(".fc-form [data-event]");
+    const update = () => {
+        sections.forEach(section => {
+            const visible = section.dataset.event === op.value;
+            section.hidden = !visible;
+            section.querySelectorAll("input,select").forEach(field => field.disabled = !visible);
+        });
+    };
+    op.addEventListener("change", update);
+    update();
+})();
+</script>
 {% endblock %}

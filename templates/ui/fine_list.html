@@ -40,7 +40,7 @@
 .fd .fd-bottom .fd-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .fd .fd-bottom .fd-chip{display:inline-flex;align-items:center;gap:7px;background:#f7f9fc;border-color:#e2e7ef;border-radius:999px;padding:7px 11px;line-height:1}
 .fd .fd-bottom .fd-chip span{font-size:.875rem;font-weight:650}.fd .fd-bottom .fd-chip strong{font-size:.875rem;color:#4b607b}
-.fd .fd-bottom .fd-chip[data-status=pendente],.fd .fd-bottom .fd-chip:hover,.fd .fd-bottom .fd-chip[aria-current=true]{color:#174dc6;background:#eaf1ff;border-color:#8cb0ff}
+.fd .fd-bottom .fd-chip[data-status=a-resolver],.fd .fd-bottom .fd-chip:hover,.fd .fd-bottom .fd-chip[aria-current=true]{color:#174dc6;background:#eaf1ff;border-color:#8cb0ff}
 .fd .fd-bottom .fd-chip[aria-current=true]{box-shadow:0 0 0 2px #447af028 inset}
 .fd .fd-bottom .fd-chart{min-height:168px;padding:10px 0 0;gap:8px}
 .fd .fd-bottom .fd-bar{display:grid;grid-template-rows:132px auto;gap:5px;min-width:47px}
@@ -65,16 +65,16 @@
 .fd .fd-bottom .fd-row-action{border:1px solid #d9e4f6;border-radius:7px;padding:6px 9px;color:#2057cb;text-decoration:none;display:inline-block;font-weight:650;background:#fff}
 .fd .fd-bottom .fd-row-action:hover,.fd .fd-bottom .fd-auto:hover{background:#eaf1ff}
 .fd .fd-bottom .fd-state{display:inline-block;border-radius:999px;background:#eff3f8;color:#40546f;font-weight:650;padding:4px 7px;white-space:nowrap;font-size:.8rem}
-.fd .fd-bottom .fd-state[data-status=pendente]{background:#fff0ca;color:#78420a}
-.fd .fd-bottom .fd-state[data-status=paga]{background:#dff5e7;color:#155c36}
-.fd .fd-bottom .fd-state[data-status=recurso],.fd .fd-bottom .fd-state[data-status="em análise"]{background:#e9efff;color:#194a9d}
+.fd .fd-bottom .fd-state[data-status=a-resolver]{background:#fff0ca;color:#78420a}
+.fd .fd-bottom .fd-state[data-status=pagas]{background:#dff5e7;color:#155c36}
+.fd .fd-bottom .fd-state[data-status=em-andamento]{background:#e9efff;color:#194a9d}
 @media(max-width:700px){.fd .fd-bottom .fd-split{grid-template-columns:1fr}}
 
 </style>
 <div class="fd">
     <section class="fd-hero">
         <div><small>SEGOV · Gestão de frota</small><h2>Infrações da frota</h2></div>
-        {% if perms.fleet.add_vehiclefine %}<a class="primary-action" href="{% url 'fine_create' %}">Nova multa</a>{% endif %}
+        {% if perms.fleet.add_vehiclefine %}<a class="primary-action" href="{% url 'fine_create' %}">Nova notificação ou multa</a>{% endif %}
     </section>
 
     <form method="get" action="{% url 'fine_list' %}" class="fd-tint fd-filters">
@@ -97,7 +97,7 @@
             </article>
             {% endfor %}
         </div>
-        <p class="fd-money-note"><small>Valores cadastrados por auto, não saldo de cobrança nem comprovante de pagamento. Os cartões acompanham busca, mês e órgão.</small></p>
+        <p class="fd-money-note"><small>Os cartões acompanham busca, mês e órgão. O valor pendente não substitui a consulta de débitos no órgão.</small></p>
     </section>
     <section class="fd-cards" aria-label="Totais da seleção">
         <div class="fd-card"><small>Autos cadastrados</small><strong>{{ summary.total }}</strong></div>
@@ -139,19 +139,21 @@
     </div>
 
     <section class="fd-panel">
-        <h2>Autos na seleção{% if status %} · {{ status }}{% endif %}</h2>
+        {% if unclassified_count %}<p role="note"><strong>{{ unclassified_count }} registro{{ unclassified_count|pluralize:"s" }} sem documento confirmado</strong> · R$ {{ unclassified_amount|floatformat:"2g" }} em valores cadastrados fora dos totais financeiros.</p>{% endif %}
+        <h2>Autos na seleção{% if status %} · {{ status_label }}{% endif %}</h2>
         {% if fines %}
         <div class="fd-scroll fd-scroll-table"><table class="fd-table">
-            <thead><tr><th scope="col">Placa</th><th scope="col">Auto</th><th scope="col">Órgão</th><th class="fd-amount" scope="col">Valor</th><th scope="col">Situação</th><th scope="col">Data</th><th class="fd-actions" scope="col">Ações</th></tr></thead>
+            <thead><tr><th scope="col">Placa</th><th scope="col">Auto</th><th scope="col">Órgão</th><th class="fd-amount" scope="col">Valor</th><th scope="col">Situação</th><th scope="col">Próxima ação / prazo</th><th scope="col">Data</th><th class="fd-actions" scope="col">Ações</th></tr></thead>
             <tbody>
                 {% for f in fines %}<tr>
                     <td>{% for p in f.vehicle.plate_history.all %}{% if not p.ends_on and p.kind == "CURRENT" %}{{ p.plate }}{% endif %}{% empty %}Sem placa{% endfor %}</td>
                     <td><button type="button" class="fd-auto" data-fine-id="{{ f.id }}" data-fine-title="Auto {{ f.auto_number }}">{{ f.auto_number }}</button></td>
                     <td>{{ f.agency|default:"Não informado" }}</td>
                     <td class="fd-amount">{% if f.amount is not None %}R$ {{ f.amount|floatformat:"2g" }}{% else %}Não informado{% endif %}</td>
-                    <td><span class="fd-state" data-status="{{ f.status.name|lower }}">{{ f.status.name }}</span></td>
+                    <td><span class="fd-state" data-status="{{ f.flow_key }}">{{ f.flow_label }}</span></td>
+                    <td>{% if f.action_label %}<b>{{ f.action_label }}</b><br><small{% if f.deadline_alert == "Prazo vencido" or f.deadline_alert == "Vence hoje" %} style="color:#a12424;font-weight:700"{% endif %}>{{ f.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if f.action_deadline and f.deadline_alert %} · {{ f.deadline_alert }}{% endif %}</small>{% elif f.protocol_label %}Aguardando retorno{% else %}{{ f.closure_label|default:"—" }}{% endif %}</td>
                     <td>{{ f.date|date:"d/m/Y" }}</td>
-                    <td class="fd-actions">{% if perms.fleet.change_vehiclefine %}<a class="fd-row-action" href="{% url 'fine_edit' f.id %}?voltar={{ request.get_full_path|urlencode }}">Mudar situação</a>{% else %}<button type="button" class="secondary-action" data-fine-id="{{ f.id }}" data-fine-title="Auto {{ f.auto_number }}">Ver detalhes</button>{% endif %}</td>
+                    <td class="fd-actions">{% if perms.fleet.change_vehiclefine %}<a class="fd-row-action" href="{% url 'fine_edit' f.id %}?voltar={{ request.get_full_path|urlencode }}">Acompanhar auto</a>{% else %}<button type="button" class="secondary-action" data-fine-id="{{ f.id }}" data-fine-title="Auto {{ f.auto_number }}">Ver detalhes</button>{% endif %}</td>
                 </tr>{% endfor %}
             </tbody>
         </table></div>
@@ -174,7 +176,12 @@
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 24px;">
         <div><strong>Placa</strong><br>{% for p in f.vehicle.plate_history.all %}{% if not p.ends_on %}{{ p.plate }}{% endif %}{% empty %}Sem placa{% endfor %}</div>
         <div><strong>Motorista vinculado</strong><br>{% if f.vehicle.active_driver_assignments %}{{ f.vehicle.active_driver_assignments.0.driver.name }}{% else %}Sem motorista vinculado{% endif %}</div>
-        <div><strong>Situação</strong><br><span class="tag">{{ f.status.name }}</span></div>
+        <div><strong>Situação</strong><br><span class="tag">{{ f.flow_label }}</span></div>
+        <div><strong>Documento</strong><br>{{ f.get_workflow_stage_display }}</div>
+        {% if f.action_label %}<div><strong>Próxima ação</strong><br>{{ f.action_label }}</div><div><strong>Prazo da ação</strong><br>{{ f.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if f.action_deadline and f.deadline_alert %} · {{ f.deadline_alert }}{% endif %}</div>{% endif %}
+        {% if f.protocol_label %}<div><strong>Protocolo</strong><br>{{ f.protocol_label }} · {{ f.protocol_reference }}</div>{% endif %}
+        {% if f.closure_label %}<div><strong>Encerramento</strong><br>{{ f.closure_label }}</div>{% endif %}
+        {% if f.payment_on %}<div><strong>Pagamento</strong><br>R$ {{ f.payment_amount|floatformat:"2g" }} · {{ f.payment_on|date:"d/m/Y" }}<br><a href="{% url 'fine_payment_proof' f.pk %}">Baixar comprovante</a></div>{% endif %}
         <div><strong>Nº do Auto de Infração</strong><br>{{ f.auto_number }}</div>
         <div><strong>Órgão Autuador</strong><br>{{ f.agency|default:"-" }}</div>
         <div><strong>Data da Infração</strong><br>{{ f.date|date:"d/m/Y H:i" }}</div>
@@ -185,7 +192,7 @@
     <div style="margin-top:24px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
         {% if perms.fleet.change_vehiclefine %}
         <a class="secondary-action" href="{% url 'fine_full_edit' f.id %}">Editar multa</a>
-        <a class="primary-action" href="{% url 'fine_edit' f.id %}?voltar={{ request.get_full_path|urlencode }}">Mudar situação</a>
+        <a class="primary-action" href="{% url 'fine_edit' f.id %}?voltar={{ request.get_full_path|urlencode }}">Acompanhar auto</a>
         {% endif %}
     </div>
 </div>
