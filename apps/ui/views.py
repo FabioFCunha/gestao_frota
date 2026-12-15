@@ -1479,10 +1479,28 @@ def fine_list(request):
     stats = [{"name": n, "total": status_counts.get(n, 0),
               "url": filter_url(situacao="" if status == n else n), "selected": status == n}
              for n in all_states]
+    # Monetary cards follow search/month/agency, but always show the three buckets
+    # together even while the operator drills down into one status.
+    paid = Q(status__name__iexact="Paga")
+    pending = ~(paid | Q(status__name__iexact="Cancelada") | Q(status__name__iexact="Encerrada"))
+    money = qs.aggregate(
+        pending=Sum("amount", filter=pending),
+        pending_count=Count("pk", filter=pending),
+        paid=Sum("amount", filter=paid),
+        paid_count=Count("pk", filter=paid),
+        accumulated=Sum("amount"),
+        accumulated_count=Count("pk"),
+    )
+    finance = [
+        {"label": "Valor pendente", "tone": "pending", "value": money["pending"],
+         "count": money["pending_count"], "detail": "Autos não pagos, não cancelados e não encerrados"},
+        {"label": "Valor pago", "tone": "paid", "value": money["paid"],
+         "count": money["paid_count"], "detail": "Valor cadastrado dos autos marcados como pagos"},
+        {"label": "Valor acumulado", "tone": "total", "value": money["accumulated"],
+         "count": money["accumulated_count"], "detail": "Valor original de todos os autos, inclusive encerrados e cancelados"},
+    ]
     scoped = qs.filter(status__name=status) if status else qs
-    summary = scoped.aggregate(total=Count("pk"), amount=Sum("amount"),
-                               vehicles=Count("vehicle_id", distinct=True),
-                               with_amount=Count("amount"))
+    summary = scoped.aggregate(total=Count("pk"), vehicles=Count("vehicle_id", distinct=True))
     timeline = list(scoped.annotate(bucket=TruncMonth("date")).values("bucket")
                     .annotate(total=Count("pk")).order_by("-bucket")[:12])[::-1]
     largest = max((r["total"] for r in timeline), default=1)
@@ -1506,7 +1524,7 @@ def fine_list(request):
         "fines": page.object_list, "page": page, "page_query": params.urlencode(),
         "q": q, "month": month, "months": months, "agency": agency, "agencies": agencies,
         "status": status, "stats": stats, "summary": summary, "timeline": timeline,
-        "by_agency": by_agency, "clear_url": reverse("fine_list") + ("?sector="+sector if sector in ("adm","lei-seca") else ""),
+        "by_agency": by_agency, "finance": finance, "clear_url": reverse("fine_list") + ("?sector="+sector if sector in ("adm","lei-seca") else ""),
     })
 
 
