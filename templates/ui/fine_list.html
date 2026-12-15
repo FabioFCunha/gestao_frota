@@ -74,6 +74,15 @@
 .fd .fd-bottom .fd-state[data-status=pagas]{background:#dff5e7;color:#155c36}
 .fd .fd-bottom .fd-state[data-status=em-andamento]{background:#e9efff;color:#194a9d}
 @media(max-width:700px){.fd .fd-bottom .fd-split{grid-template-columns:1fr}}
+.fd .fd-ranking{list-style:none;margin:16px 0 12px;padding:0;display:grid;gap:14px}
+.fd .fd-rank-row{display:grid;gap:6px}
+.fd .fd-rank-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:8px 18px}
+.fd .fd-rank-label{font-size:1rem;line-height:1.32;overflow-wrap:anywhere}
+.fd .fd-rank-number{white-space:nowrap;font-variant-numeric:tabular-nums;display:flex;gap:8px;align-items:baseline}
+.fd .fd-rank-number strong{font-size:1.2rem;color:#173a6a}
+.fd .fd-rank-track{display:block;border-radius:12px;background:#e8eef9;height:9px;overflow:hidden}
+.fd .fd-rank-track i{display:block;height:100%;border-radius:inherit;background:#2460db;min-width:2px}
+@media(max-width:500px){.fd .fd-rank-line{grid-template-columns:1fr;gap:2px}.fd .fd-rank-number strong{font-size:1.08rem}}
 
 </style>
 <div class="fd">
@@ -142,6 +151,29 @@
             </div>
         </section>
     </div>
+
+    <section class="fd-panel" aria-labelledby="fleet-infraction-title">
+        <h2 id="fleet-infraction-title">Infrações mais frequentes</h2>
+        {% if infraction_ranking.rows %}
+            <small>Até 6 tipos, por quantidade de autos. O percentual é sobre todos os autos da seleção.</small>
+            <ol class="fd-ranking">
+                {% for item in infraction_ranking.rows %}
+                <li class="fd-rank-row">
+                    <div class="fd-rank-line">
+                        <b class="fd-rank-label">{{ item.label }}</b>
+                        <span class="fd-rank-number"><strong>{{ item.quantity }} auto{{ item.quantity|pluralize:"s" }}</strong><small>{{ item.share|floatformat:"1" }}%</small></span>
+                    </div>
+                    <span class="fd-rank-track" aria-hidden="true"><i style="width:{{ item.width }}%"></i></span>
+                </li>
+                {% endfor %}
+            </ol>
+        {% elif summary.total %}
+            <p>Nenhum tipo de infração identificado para os filtros atuais.</p>
+        {% else %}
+            <p>Sem autos para os filtros atuais.</p>
+        {% endif %}
+        {% if infraction_ranking.unclassified %}<small>Autos sem tipo identificado: {{ infraction_ranking.unclassified }}.</small>{% endif %}
+    </section>
 
     <section class="fd-panel">
         {% if unclassified_count %}<p role="note"><strong>{{ unclassified_count }} registro{{ unclassified_count|pluralize:"s" }} sem documento confirmado</strong> · R$ {{ unclassified_amount|floatformat:"2g" }} em valores cadastrados fora dos totais financeiros.</p>{% endif %}

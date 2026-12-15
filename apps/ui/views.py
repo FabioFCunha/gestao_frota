@@ -731,16 +731,9 @@ def vehicle_dossier(request, pk):
     km_history = VehicleMileage.objects.filter(vehicle=vehicle).order_by('-date')[:10]
     maintenances = vehicle.maintenances.select_related('status', 'type', 'workshop').order_by('-entered_at')[:10]
     fines = list(vehicle.fines.select_related('status').order_by('-date', '-pk')[:10])
+    from .fine_workflow import imported_infraction_type
     for fine in fines:
-        # The Detran import preserves the original characterization in the notes.
-        # Do not treat a status or the issuing agency as an infraction type.
-        notes = (fine.notes or "").splitlines()
-        types = {
-            value for line in notes
-            if line.startswith("Infração: ")
-            if (value := line.removeprefix("Infração: ").strip())
-        } if notes and notes[0].startswith("Detran-RJ / SEGOV / ") else set()
-        fine.infraction_type_label = next(iter(types)) if len(types) == 1 else ""
+        fine.infraction_type_label = imported_infraction_type(fine.notes)
     inspections = vehicle.inspections.select_related('type', 'status').order_by('-date')[:10]
     exit_orders = vehicle.exit_orders.select_related('driver', 'opened_by', 'closed_by').order_by('-departed_at')[:10]
     pending_exit_order = next((order for order in exit_orders if order.state == VehicleExitOrder.State.PENDING), None)
@@ -1444,6 +1437,7 @@ def fine_list(request):
     from django.db.models import Count, Prefetch, Sum
     from django.db.models.functions import TruncMonth
     from apps.fleet.models import Vehicle, VehicleFine, VehicleDriverAssignment
+    from .fine_workflow import rank_imported_infractions
 
     sector = request.GET.get("sector")
     qs = apply_sector_scope(VehicleFine.objects.all(), request.user, sector, "vehicle__sector")
@@ -1511,6 +1505,10 @@ def fine_list(request):
     ]
     scoped = qs.filter(bucket_filter(status))
     summary = scoped.aggregate(total=Count("pk"), vehicles=Count("vehicle_id", distinct=True))
+    infraction_ranking = rank_imported_infractions(
+        scoped.filter(notes__startswith="Detran-RJ / SEGOV / ").order_by().values_list("notes", flat=True).iterator(),
+        summary["total"],
+    )
     timeline = list(scoped.annotate(bucket=TruncMonth("date")).values("bucket")
                     .annotate(total=Count("pk")).order_by("-bucket")[:12])[::-1]
     largest = max((r["total"] for r in timeline), default=1)
@@ -1542,7 +1540,8 @@ def fine_list(request):
         "q": q, "month": month, "months": months, "agency": agency, "agencies": agencies,
         "status": status, "status_label": LABELS[status], "stats": stats, "summary": summary, "timeline": timeline,
         "unclassified_count": money["unclassified_count"], "unclassified_amount": money["unclassified"],
-        "by_agency": by_agency, "peaks": peaks, "finance": finance, "clear_url": reverse("fine_list") + ("?sector="+sector if sector in ("adm","lei-seca") else ""),
+        "by_agency": by_agency, "peaks": peaks, "finance": finance,
+        "infraction_ranking": infraction_ranking, "clear_url": reverse("fine_list") + ("?sector="+sector if sector in ("adm","lei-seca") else ""),
     })
 
 

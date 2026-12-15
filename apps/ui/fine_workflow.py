@@ -1,4 +1,6 @@
+from collections import Counter
 from datetime import date
+import unicodedata
 from decimal import Decimal
 
 from django import forms
@@ -9,6 +11,40 @@ from apps.fleet.fine_workflow import (
     ACTIONS, A_RESOLVER, CLOSURES, EM_ANDAMENTO, ENCERRADAS, PAGAS, PROTOCOLS, STAGES,
     workflow_bucket,
 )
+
+
+def imported_infraction_type(notes):
+    """Read only the classified field from the Detran import, never free-form notes."""
+    lines = (notes or "").splitlines()
+    if not lines or not lines[0].startswith("Detran-RJ / SEGOV / "):
+        return ""
+    labels = {}
+    for line in lines[1:]:
+        if line.startswith("Infração: "):
+            label = unicodedata.normalize("NFC", " ".join(line.removeprefix("Infração: ").split()))
+            if label and label.casefold() not in {"-", "—", "não informado", "não informada", "sem informação", "n/a"}:
+                labels[label.casefold()] = label
+    return next(iter(labels.values())) if len(labels) == 1 else ""
+
+
+def rank_imported_infractions(notes_rows, total_autos, limit=6):
+    counts, captions = Counter(), {}
+    for notes in notes_rows:
+        label = imported_infraction_type(notes)
+        if label:
+            key = label.casefold()
+            counts[key] += 1
+            captions[key] = min(captions.get(key, label), label)
+    identified = sum(counts.values())
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    largest = ranked[0][1] if ranked else 1
+    return {
+        "unclassified": total_autos - identified,
+        "rows": [{"label": captions[key], "quantity": quantity,
+                  "share": 100 * quantity / total_autos if total_autos else 0,
+                  "width": round(100 * quantity / largest)}
+                 for key, quantity in ranked],
+    }
 
 
 def compatibility_status(operation, update, review_result=None):

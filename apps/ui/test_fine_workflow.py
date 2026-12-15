@@ -265,3 +265,26 @@ class FineHistoryMovementTests(SimpleTestCase):
         }), [("Recebida em", "01/04/2026"), ("Prazo para indicar condutor", "23/04/2026")])
         self.assertEqual(history_movement_details({"evento": "contact", "acompanhamento": tracking}),
                          [("Motorista comunicado em", "25/04/2026"), ("Motorista", "Condutor de teste")])
+
+
+class ImportedInfractionRankingTests(SimpleTestCase):
+    def test_ranking_merges_label_variants_and_uses_all_autos_for_share(self):
+        from .fine_workflow import rank_imported_infractions
+        prefix = "Detran-RJ / SEGOV / Importação\nInfração: "
+        chart = rank_imported_infractions([
+            prefix + "Velocidade  acima do limite",
+            prefix + "velocidade acima do limite",
+            prefix + "Estacionamento irregular",
+            "Infração: não extrair de observações manuais",
+            prefix + "Tipo A\nInfração: Tipo B",
+        ], 5)
+        self.assertEqual(chart["unclassified"], 2)
+        self.assertEqual([row["quantity"] for row in chart["rows"]], [2, 1])
+        self.assertEqual([row["share"] for row in chart["rows"]], [40, 20])
+        self.assertEqual([row["width"] for row in chart["rows"]], [100, 50])
+
+    def test_ranking_limits_rows_and_supports_an_empty_selection(self):
+        from .fine_workflow import rank_imported_infractions
+        notes = [f"Detran-RJ / SEGOV / Importação\nInfração: Tipo {i}" for i in range(8)]
+        self.assertEqual(len(rank_imported_infractions(iter(notes), 8)["rows"]), 6)
+        self.assertEqual(rank_imported_infractions([], 0), {"unclassified": 0, "rows": []})
