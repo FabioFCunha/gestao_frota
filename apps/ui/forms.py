@@ -492,6 +492,22 @@ class FineForm(forms.ModelForm):
         return f'{plate} — {description or "Veículo sem modelo"}'
 
 
+class FineIntakeForm(FineForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields.pop("driver", None)
+        stage = self.fields["workflow_stage"]
+        stage.label = "Situação na entrada"
+        stage.choices = [
+            ("", "Situação não confirmada"),
+            ("autuacao", "Notificação de autuação"),
+            ("penalidade", "Multa já aplicada"),
+        ]
+        stage.help_text = "Escolha a etapa que você conseguiu confirmar. Não é preciso cadastrar uma notificação anterior."
+        self.fields["due_date"].help_text = "Se houver, informe o vencimento que consta na multa."
+        self.order_fields(["workflow_stage", "vehicle", "auto_number", "agency", "date", "amount", "due_date", "notes"])
+
+
 class FineStatusForm(forms.ModelForm):
     class Meta:
         model = VehicleFine

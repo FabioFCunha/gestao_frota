@@ -2102,6 +2102,7 @@ def fine_create(request):
     list(get_messages(request))
 
     from apps.fleet.models import Vehicle
+    from .forms import FineIntakeForm
     from uuid import UUID
 
     # Only the signed-in flow URL establishes a locked vehicle.  A normal
@@ -2119,9 +2120,12 @@ def fine_create(request):
             raise Http404('Viatura inválida.')
 
     if request.method == 'POST':
-        form = FineForm(
+        form = FineIntakeForm(
             request.POST,
             initial={"vehicle": linked_vehicle} if linked_vehicle else None,
+        )
+        form.fields['vehicle'].queryset = apply_sector_scope(
+            form.fields['vehicle'].queryset, request.user, request.GET.get('sector'),
         )
         if linked_vehicle:
             form.fields['vehicle'].disabled = True
@@ -2137,22 +2141,23 @@ def fine_create(request):
             fine.status = VehicleFineStatus.objects.filter(name__iexact="Pendente").order_by("pk").first()
             if fine.status is None:
                 form.add_error(None, "Não foi possível iniciar o acompanhamento. Procure a administração.")
-                return render(request, "ui/form.html", {"form": form, "title": "Cadastrar notificação ou multa",
+                return render(request, "ui/form.html", {"form": form, "title": "Cadastrar infração",
                               "linked_vehicle": linked_vehicle, "back_url": "fine_list"})
             fine.created_by = request.user
             fine.workflow_state = "a-resolver"
-            fine.next_action = "triagem"
+            fine.next_action = "pagar" if fine.workflow_stage == "penalidade" else "triagem"
             fine.save()
-            messages.success(request, 'Multa cadastrada com sucesso!')
+            messages.success(request, 'Infração cadastrada com sucesso!')
             return redirect('vehicle_dossier', pk=linked_vehicle.pk) if linked_vehicle else redirect('fine_list')
     else:
-        form = FineForm(initial={'vehicle': linked_vehicle} if linked_vehicle else None)
+        form = FineIntakeForm(initial={'vehicle': linked_vehicle} if linked_vehicle else None)
         if linked_vehicle:
             form.fields['vehicle'].disabled = True
     return render(request, 'ui/form.html', {
         'form': form,
-        'title': f'Nova multa para a viatura' if linked_vehicle else 'Cadastrar Multa',
+        'title': 'Cadastrar infração',
         'linked_vehicle': linked_vehicle,
+        'linked_heading': 'Cadastrar infração para a viatura',
         'back_url': 'vehicle_dossier' if linked_vehicle else 'fine_list',
         'back_url_url': reverse('vehicle_dossier', kwargs={'pk': linked_vehicle.pk}) if linked_vehicle else None,
         'form_action': f"{reverse('fine_create')}?vehicle={linked_vehicle.pk}" if linked_vehicle else None,
@@ -2246,13 +2251,15 @@ def fine_edit(request, pk):
                 if event == "notice":
                     received = form.cleaned_data["received_on"].strftime("%d/%m/%Y")
                     messages.success(request, f"Notificação salva. Data de recebimento: {received}.")
+                elif event == "identify":
+                    messages.success(request, "Condutor registrado no Transfrota. Nenhuma indicação foi enviada ao órgão.")
                 elif event == "contact":
                     messages.success(request, f"Comunicação salva. Protocolo interno: {event_tracking['contact_protocol_number']}.")
                 elif event == "protocol":
                     messages.success(request, f"Protocolo interno gerado: {fine.internal_protocol_number}.")
                 else:
                     messages.success(request, "Acompanhamento atualizado.")
-                return redirect(request.path + "?" + urlencode({"voltar": return_url}) if event in {"notice", "contact", "review", "protocol"} else return_url)
+                return redirect(request.path + "?" + urlencode({"voltar": return_url}) if event in {"notice", "contact", "review", "protocol", "identify"} else return_url)
         history = events[:12]
         from datetime import date
         from apps.fleet.fine_workflow import deadline_flag

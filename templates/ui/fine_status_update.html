@@ -66,6 +66,7 @@
             {% if fine.action_label %}<p><b>Próxima ação:</b> {{ fine.action_label }}<br><b>Prazo:</b> {{ fine.action_deadline|date:"d/m/Y"|default:"Sem prazo informado" }}{% if fine.action_deadline and fine.deadline_alert %} · {{ fine.deadline_alert }}{% endif %}</p>{% endif %}
             {% if tracking.autuacao_received_on %}<p><b>Autuação recebida em:</b> {{ tracking.autuacao_received_on|date:"d/m/Y" }}</p>{% endif %}
             {% if tracking.penalidade_received_on %}<p><b>Penalidade recebida em:</b> {{ tracking.penalidade_received_on|date:"d/m/Y" }}</p>{% endif %}
+            {% if tracking.identified_driver_name %}<p><b>Condutor registrado no Transfrota:</b> {{ tracking.identified_driver_name }}</p>{% endif %}
             {% if tracking.contacted_on %}<p><b>Motorista comunicado em:</b> {{ tracking.contacted_on|date:"d/m/Y" }}{% if tracking.contact_protocol_number %}<br><b>Protocolo interno da comunicação:</b> {{ tracking.contact_protocol_number }}{% endif %}</p>{% endif %}
             {% if tracking.indicar_filed_on %}<p><b>Indicação protocolada em:</b> {{ tracking.indicar_filed_on|date:"d/m/Y" }} · {{ tracking.indicar_reference }}{% if tracking.indicar_driver_name %}<br><b>Condutor indicado:</b> {{ tracking.indicar_driver_name }}{% endif %}</p>{% endif %}
             {% if tracking.planned_driver_name and not tracking.indicar_filed_on %}<p><b>Motorista previsto para indicação:</b> {{ tracking.planned_driver_name }}</p>{% endif %}
@@ -84,7 +85,7 @@
                 {{ form.non_field_errors }}{{ form.baseline.errors }}
                 <div class="stepbar" aria-label="Etapas do acompanhamento" hidden>
                     <button type="button" data-op="notice">1. Notificação</button>
-                    <button type="button" data-op="contact">2. Condutor</button>
+                    <button type="button" data-op="{% if fine.workflow_stage == 'autuacao' %}contact{% else %}identify{% endif %}">2. Condutor</button>
                     <button type="button" data-op="pay">3. Recurso e pagamento</button>
                     <button type="button" data-op="review">Conferir multa antiga</button>
                 </div>
@@ -96,7 +97,8 @@
                     <div class="fc-pair" data-stage="penalidade"><div class="fc-field">{{ form.appeal_due.as_field_group }}</div><div class="fc-field">{{ form.discount_due.as_field_group }}</div></div>
                     <p class="fc-help">Informe apenas os prazos que constam na notificação.</p>
                 </div>
-                <div data-event="contact"><div class="fc-field">{{ form.contacted_on.as_field_group }}</div><p class="fc-help">Ao salvar a comunicação, o Transfrota gera o protocolo interno automaticamente. Isso não registra o envio da indicação ao órgão.</p><div class="fc-pair"><button class="secondary-action" type="button" id="follow-indicate" aria-controls="follow-driver" aria-expanded="false">Selecionar motorista</button><button class="secondary-action" type="button" id="follow-filed">Registrar protocolo da indicação</button></div><p id="follow-save-first" class="fc-help" role="status" hidden>Salve a comunicação antes de trocar de etapa. Se a indicação já foi enviada, você também pode acessar “Registrar envio” pelo seletor de ações.</p></div>
+                <div data-event="contact"><div class="fc-field">{{ form.contacted_on.as_field_group }}</div><p class="fc-help">Ao salvar a comunicação, o Transfrota gera o protocolo interno automaticamente. Isso não registra o envio da indicação ao órgão.</p><div class="fc-pair"><button class="secondary-action" type="button" id="follow-indicate" aria-controls="follow-driver" aria-expanded="false">Selecionar motorista</button><button class="secondary-action" type="button" id="follow-identify">Registrar condutor no Transfrota</button><button class="secondary-action" type="button" id="follow-filed">Registrar indicação enviada ao órgão</button></div><p id="follow-save-first" class="fc-help" role="status" hidden>Salve a comunicação antes de trocar de etapa. Se a indicação já foi enviada, você também pode acessar “Registrar envio” pelo seletor de ações.</p></div>
+                <div data-event="identify"><p>Registre quem dirigia para o histórico da frota. Não é preciso informar notificação, prazo nem protocolo do órgão.</p></div>
                 <div data-event="review">
                     <p>Use este atalho quando os prazos de indicação ou recurso já passaram. Isso não registra comunicação retroativa nem encerra a multa.</p>
                     <div class="fc-pair"><div class="fc-field">{{ form.reviewed_on.as_field_group }}</div><div class="fc-field">{{ form.review_result.as_field_group }}</div></div>
@@ -105,7 +107,7 @@
                 </div>
                 <div data-event="plan"><div class="fc-field">{{ form.next_action.as_field_group }}</div><div class="fc-field">{{ form.deadline.as_field_group }}</div></div>
                 <div data-event="protocol"><div class="fc-field">{{ form.protocol_kind.as_field_group }}</div><div class="fc-pair"><div class="fc-field">{{ form.filed_on.as_field_group }}</div><div class="fc-field">{{ form.protocol_ref.as_field_group }}</div></div><p class="fc-help">Informe o protocolo do órgão. O Transfrota gera seu próprio número ao salvar e não envia nada ao órgão.</p></div>
-                <div class="fc-field" id="follow-driver">{{ form.indicated_driver.as_field_group }}<p class="fc-help">A seleção fica registrada no auto e não altera o vínculo do motorista com a viatura.</p></div>
+                <div class="fc-field" id="follow-driver"><label for="{{ form.indicated_driver.id_for_label }}" id="follow-driver-label">Motorista a indicar</label>{{ form.indicated_driver.errors }}{{ form.indicated_driver }}<p class="fc-help">A seleção fica registrada no auto e não altera o vínculo do motorista com a viatura.</p></div>
                 <div data-event="pay"><div class="fc-pair"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div></div><div class="fc-field">{{ form.proof.as_field_group }}</div></div>
                 <div data-event="close"><div class="fc-field">{{ form.closure.as_field_group }}</div><p class="fc-help">O documento recebido permanece como está. Registre a decisão do órgão em uma frase curta; não é preciso inventar um protocolo.</p></div>
                 <div class="fc-field"><label for="{{ form.reason.id_for_label }}" id="follow-reason-label">Observação (opcional)</label>{{ form.reason.errors }}{{ form.reason }}</div>
@@ -117,7 +119,7 @@
             <h3>Histórico do acompanhamento</h3>
             <ol class="fc-history">
             {% for entry in history %}
-                <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.old_values.status|default:"Não informada" }} para {{ entry.new_values.status|default:"Não informada" }}</strong>{% if entry.new_values.evento == "contact" and entry.new_values.acompanhamento.contact_protocol_number %}<p>Protocolo interno da comunicação: {{ entry.new_values.acompanhamento.contact_protocol_number }}</p>{% endif %}{% if entry.new_values.internal_protocol_number %}<p>Protocolo interno: {{ entry.new_values.internal_protocol_number }}{% if entry.new_values.protocol_reference %}<br>Protocolo do órgão: {{ entry.new_values.protocol_reference }}{% endif %}</p>{% endif %}<p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
+                <li><small>{{ entry.created_at|date:"d/m/Y H:i" }}</small><strong>{{ entry.old_values.status|default:"Não informada" }} para {{ entry.new_values.status|default:"Não informada" }}</strong>{% if entry.new_values.evento == "identify" %}<p>Condutor registrado no Transfrota: {{ entry.new_values.acompanhamento.identified_driver_name }}</p>{% endif %}{% if entry.new_values.evento == "contact" and entry.new_values.acompanhamento.contact_protocol_number %}<p>Protocolo interno da comunicação: {{ entry.new_values.acompanhamento.contact_protocol_number }}</p>{% endif %}{% if entry.new_values.internal_protocol_number %}<p>Protocolo interno: {{ entry.new_values.internal_protocol_number }}{% if entry.new_values.protocol_reference %}<br>Protocolo do órgão: {{ entry.new_values.protocol_reference }}{% endif %}</p>{% endif %}<p>{{ entry.reason|default:"Sem motivo registrado." }}</p></li>
             {% empty %}
                 <li><p>Nenhuma ação registrada no novo acompanhamento.</p></li>
             {% endfor %}
@@ -153,17 +155,18 @@
             section.hidden = !visible;
             section.querySelectorAll("input,select,textarea").forEach(field => field.disabled = !visible);
         });
-        const isIndication = (op.value === "contact" && showContactDriver) || (op.value === "protocol" && document.getElementById("id_protocol_kind").value === "indicar")
+        const isIndication = op.value === "identify" || (op.value === "contact" && showContactDriver) || (op.value === "protocol" && document.getElementById("id_protocol_kind").value === "indicar")
             || (op.value === "plan" && document.getElementById("id_next_action").value === "indicar");
         const driver = document.getElementById("id_indicated_driver");
         document.getElementById("follow-driver").hidden = !isIndication;
         driver.disabled = !isIndication;
+        document.getElementById("follow-driver-label").textContent = op.value === "identify" ? "Condutor que dirigia" : "Motorista a indicar";
         document.getElementById("follow-indicate").setAttribute("aria-expanded", String(op.value === "contact" && showContactDriver));
-        document.getElementById("follow-submit").textContent = op.value === "contact" ? "Salvar comunicação" : "Salvar acompanhamento";
+        document.getElementById("follow-submit").textContent = op.value === "contact" ? "Salvar comunicação" : op.value === "identify" ? "Salvar condutor" : "Salvar acompanhamento";
         buttons.forEach(button => {
-            const group = {contact:["contact"], pay:["pay","close"], notice:["notice","plan"], review:["review"]};
+            const group = {contact:["contact","identify"], identify:["contact","identify"], pay:["pay","close"], notice:["notice","plan"], review:["review"]};
             const protocolKind = document.getElementById("id_protocol_kind").value;
-            const selected = op.value === "protocol" ? button.dataset.op === (protocolKind === "recurso" ? "pay" : "contact") : group[button.dataset.op].includes(op.value);
+            const selected = op.value === "protocol" ? (protocolKind === "recurso" ? button.dataset.op === "pay" : ["contact", "identify"].includes(button.dataset.op)) : group[button.dataset.op].includes(op.value);
             button.setAttribute("aria-pressed", String(selected));
         });
         document.getElementById("follow-reason-label").textContent = op.value === "close" ? "Referência da decisão" : "Observação (opcional)";
@@ -176,6 +179,11 @@
     }));
     document.getElementById("follow-indicate").addEventListener("click", () => {
         showContactDriver = true;
+        update();
+        document.getElementById("id_indicated_driver").focus();
+    });
+    document.getElementById("follow-identify").addEventListener("click", () => {
+        op.value = "identify";
         update();
         document.getElementById("id_indicated_driver").focus();
     });

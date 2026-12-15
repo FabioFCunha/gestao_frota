@@ -186,3 +186,32 @@ class FineWorkflowTests(SimpleTestCase):
         self.assertEqual(compatibility_status("protocol", {"protocol_kind": "indicar"}), "Em análise")
         self.assertEqual(compatibility_status("pay", {}), "Paga")
         self.assertEqual(compatibility_status("close", {"closure_reason": "cancelada"}), "Cancelada")
+
+    def test_internal_driver_does_not_require_notice_or_generate_official_filing(self):
+        driver = SimpleNamespace(pk="driver-fixture", name="Motorista de teste")
+        for stage in ("", "autuacao", "penalidade"):
+            with self.subTest(stage=stage):
+                self.fine.workflow_stage = stage
+                self.fine.workflow_state = EM_ANDAMENTO
+                form = self.guided("identify", indicated_driver="driver-fixture")
+                with patch.object(form.fields["indicated_driver"], "to_python", return_value=driver):
+                    self.assertTrue(form.is_valid(), form.errors)
+                allocate = Mock()
+                data = form.tracking_updates(communication_number_factory=allocate)
+                self.assertEqual(data["identified_driver_name"], "Motorista de teste")
+                self.assertNotIn("indicar_filed_on", data)
+                self.assertNotIn("contacted_on", data)
+                allocate.assert_not_called()
+                self.assertEqual(form.updates(), {"workflow_state": EM_ANDAMENTO, "workflow_stage": stage})
+
+    def test_internal_driver_selection_required(self):
+        self.fine.workflow_stage = "penalidade"
+        self.assertIn("indicated_driver", self.guided("identify").errors)
+
+    def test_intake_accepts_three_entry_stages_and_has_no_vehicle_assignment_field(self):
+        from .forms import FineIntakeForm
+        form = FineIntakeForm()
+        self.assertEqual([k for k, _ in form.fields["workflow_stage"].choices],
+                         ["", "autuacao", "penalidade"])
+        self.assertEqual(form.fields["workflow_stage"].clean("penalidade"), "penalidade")
+        self.assertNotIn("driver", form.fields)

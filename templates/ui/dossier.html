@@ -271,7 +271,7 @@
         <div class="panel-title">
             <div><h3>⚑ Multas</h3>{% if fines %}<small>Clique no auto para ver os detalhes.</small>{% endif %}</div>
             {% if vehicle.active %}{% if perms.fleet.add_vehiclefine or request.user.is_system_creator %}
-            <a class="primary-action" href="{% url 'fine_create' %}?vehicle={{ vehicle.id }}">Nova notificação ou multa</a>
+            <a class="primary-action" href="{% url 'fine_create' %}?vehicle={{ vehicle.id }}">Cadastrar infração</a>
             {% endif %}{% endif %}
         </div>
         {% if fines %}

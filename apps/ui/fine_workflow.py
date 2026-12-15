@@ -32,6 +32,7 @@ class FineWorkflowForm(forms.Form):
     operation = forms.ChoiceField(label="O que deseja registrar?", choices=[
         ("notice", "Registrar notificação recebida"),
         ("contact", "Registrar comunicação ao motorista"),
+        ("identify", "Registrar condutor no Transfrota"),
         ("review", "Conferir multa antiga"),
         ("plan", "Definir próxima ação e prazo"),
         ("protocol", "Registrar envio e gerar protocolo interno"),
@@ -93,7 +94,7 @@ class FineWorkflowForm(forms.Form):
             raise forms.ValidationError("Este auto consta como pago. Complete apenas o registro de pagamento.")
         if bucket == ENCERRADAS and op != "close":
             raise forms.ValidationError("Este auto consta como encerrado. Complete apenas o motivo do encerramento.")
-        if op in {"contact", "close", "review"}:
+        if op in {"contact", "close", "review", "identify"}:
             stage = values["stage"] = self.fine.workflow_stage
         if op == "review" and values.get("review_result") == "open":
             stage = values["stage"] = "penalidade"
@@ -105,6 +106,7 @@ class FineWorkflowForm(forms.Form):
             "plan": ("next_action", "deadline") if values.get("next_action") != "triagem" else ("next_action",),
             "notice": ("stage", "received_on"),
             "contact": ("contacted_on",),
+            "identify": ("indicated_driver",),
             "review": ("reviewed_on", "review_result"),
             "protocol": ("protocol_kind", "filed_on", "protocol_ref") if self.guided else ("protocol_kind",),
             "pay": ("paid_amount", "paid_on", "proof"),
@@ -160,7 +162,10 @@ class FineWorkflowForm(forms.Form):
         elif op == "review":
             keep(("reviewed_on", "review_result", "nic_reference"))
         driver = v.get("indicated_driver")
-        if driver and op == "protocol" and v.get("protocol_kind") == "indicar":
+        if driver and op == "identify":
+            data["identified_driver_id"] = str(driver.pk)
+            data["identified_driver_name"] = driver.name
+        elif driver and op == "protocol" and v.get("protocol_kind") == "indicar":
             data["indicar_driver_id"] = str(driver.pk)
             data["indicar_driver_name"] = driver.name
         elif op == "contact" and driver:
@@ -178,7 +183,7 @@ class FineWorkflowForm(forms.Form):
     def updates(self):
         v = self.cleaned_data
         op = v["operation"]
-        if op in {"notice", "contact", "review"}:
+        if op in {"notice", "contact", "review", "identify"}:
             state = workflow_bucket(self.fine)
             changed = {"workflow_state": state, "workflow_stage": v["stage"]}
             if op == "review" and v["review_result"] == "open":

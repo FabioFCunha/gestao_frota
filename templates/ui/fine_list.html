@@ -79,7 +79,7 @@
 <div class="fd">
     <section class="fd-hero">
         <div><small>SEGOV · Gestão de frota</small><h2>Infrações da frota</h2></div>
-        {% if perms.fleet.add_vehiclefine %}<a class="primary-action" href="{% url 'fine_create' %}">Nova notificação ou multa</a>{% endif %}
+        {% if perms.fleet.add_vehiclefine %}<a class="primary-action" href="{% url 'fine_create' %}">Cadastrar infração</a>{% endif %}
     </section>
 
     <form method="get" action="{% url 'fine_list' %}" class="fd-tint fd-filters">
