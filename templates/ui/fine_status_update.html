@@ -64,7 +64,8 @@
             {% if tracking.autuacao_received_on %}<p><b>Autuação recebida em:</b> {{ tracking.autuacao_received_on|date:"d/m/Y" }}</p>{% endif %}
             {% if tracking.penalidade_received_on %}<p><b>Penalidade recebida em:</b> {{ tracking.penalidade_received_on|date:"d/m/Y" }}</p>{% endif %}
             {% if tracking.contacted_on %}<p><b>Motorista comunicado em:</b> {{ tracking.contacted_on|date:"d/m/Y" }}</p>{% endif %}
-            {% if tracking.indicar_filed_on %}<p><b>Indicação protocolada em:</b> {{ tracking.indicar_filed_on|date:"d/m/Y" }} · {{ tracking.indicar_reference }}</p>{% endif %}
+            {% if tracking.indicar_filed_on %}<p><b>Indicação protocolada em:</b> {{ tracking.indicar_filed_on|date:"d/m/Y" }} · {{ tracking.indicar_reference }}{% if tracking.indicar_driver_name %}<br><b>Condutor indicado:</b> {{ tracking.indicar_driver_name }}{% endif %}</p>{% endif %}
+            {% if tracking.planned_driver_name and not tracking.indicar_filed_on %}<p><b>Motorista previsto para indicação:</b> {{ tracking.planned_driver_name }}</p>{% endif %}
             {% if tracking.defesa_filed_on %}<p><b>Defesa protocolada em:</b> {{ tracking.defesa_filed_on|date:"d/m/Y" }} · {{ tracking.defesa_reference }}</p>{% endif %}
             {% if tracking.recurso_filed_on %}<p><b>Recurso protocolado em:</b> {{ tracking.recurso_filed_on|date:"d/m/Y" }} · {{ tracking.recurso_reference }}</p>{% endif %}
             {% if tracking.reviewed_on %}<p><b>Multa conferida em:</b> {{ tracking.reviewed_on|date:"d/m/Y" }} · {% if tracking.review_result == "open" %}Penalidade em aberto{% else %}Situação não confirmada{% endif %}</p>{% endif %}
@@ -92,7 +93,7 @@
                     <div class="fc-pair" data-stage="penalidade"><div class="fc-field">{{ form.appeal_due.as_field_group }}</div><div class="fc-field">{{ form.discount_due.as_field_group }}</div></div>
                     <p class="fc-help">Informe apenas os prazos que constam na notificação.</p>
                 </div>
-                <div data-event="contact"><div class="fc-field">{{ form.contacted_on.as_field_group }}</div><p class="fc-help">Comunicar não substitui a indicação ao órgão. Se a indicação já foi enviada, escolha “Registrar envio” e informe o protocolo.</p></div>
+                <div data-event="contact"><div class="fc-field">{{ form.contacted_on.as_field_group }}</div><p class="fc-help">Comunicar não substitui a indicação ao órgão. Se a indicação já foi enviada, escolha o motorista e informe o protocolo.</p><button class="secondary-action" type="button" id="follow-indicate">Indicar condutor</button></div>
                 <div data-event="review">
                     <p>Use este atalho quando os prazos de indicação ou recurso já passaram. Isso não registra comunicação retroativa nem encerra a multa.</p>
                     <div class="fc-pair"><div class="fc-field">{{ form.reviewed_on.as_field_group }}</div><div class="fc-field">{{ form.review_result.as_field_group }}</div></div>
@@ -101,6 +102,7 @@
                 </div>
                 <div data-event="plan"><div class="fc-field">{{ form.next_action.as_field_group }}</div><div class="fc-field">{{ form.deadline.as_field_group }}</div></div>
                 <div data-event="protocol"><div class="fc-field">{{ form.protocol_kind.as_field_group }}</div><div class="fc-pair"><div class="fc-field">{{ form.filed_on.as_field_group }}</div><div class="fc-field">{{ form.protocol_ref.as_field_group }}</div></div><p class="fc-help">Informe o protocolo do órgão. O Transfrota gera seu próprio número ao salvar e não envia nada ao órgão.</p></div>
+                <div class="fc-field" id="follow-driver">{{ form.indicated_driver.as_field_group }}<p class="fc-help">A seleção fica registrada no auto e não altera o vínculo do motorista com a viatura.</p></div>
                 <div data-event="pay"><div class="fc-pair"><div class="fc-field">{{ form.paid_amount.as_field_group }}</div><div class="fc-field">{{ form.paid_on.as_field_group }}</div></div><div class="fc-field">{{ form.proof.as_field_group }}</div></div>
                 <div data-event="close"><div class="fc-field">{{ form.closure.as_field_group }}</div><p class="fc-help">O documento recebido permanece como está. Registre a decisão do órgão em uma frase curta; não é preciso inventar um protocolo.</p></div>
                 <div class="fc-field"><label for="{{ form.reason.id_for_label }}" id="follow-reason-label">Observação (opcional)</label>{{ form.reason.errors }}{{ form.reason }}</div>
@@ -146,6 +148,11 @@
             section.hidden = !visible;
             section.querySelectorAll("input,select,textarea").forEach(field => field.disabled = !visible);
         });
+        const isIndication = (op.value === "protocol" && document.getElementById("id_protocol_kind").value === "indicar")
+            || (op.value === "plan" && document.getElementById("id_next_action").value === "indicar");
+        const driver = document.getElementById("id_indicated_driver");
+        document.getElementById("follow-driver").hidden = !isIndication;
+        driver.disabled = !isIndication;
         buttons.forEach(button => {
             const group = {contact:["contact"], pay:["pay","close"], notice:["notice","plan"], review:["review"]};
             const protocolKind = document.getElementById("id_protocol_kind").value;
@@ -160,6 +167,12 @@
         update();
         op.focus();
     }));
+    document.getElementById("follow-indicate").addEventListener("click", () => {
+        op.value = "protocol";
+        document.getElementById("id_protocol_kind").value = "indicar";
+        update();
+        document.getElementById("id_indicated_driver").focus();
+    });
     const noticeDate = document.getElementById("id_received_on");
     let lastStage = stage.value;
     stage.addEventListener("change", () => {

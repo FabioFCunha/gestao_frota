@@ -2165,6 +2165,8 @@ def fine_edit(request, pk):
     from urllib.parse import urlencode, urlsplit
     from apps.fleet.fine_workflow import LABELS
     from apps.fleet.models import VehicleFine, VehicleFineStatus, VehicleFinePaymentEvidence, VehicleFineProtocol, AuditLog
+    from apps.fleet.driver_scope import apply_driver_sector_scope
+    from apps.fleet.models import Driver
     from .fine_workflow import FineWorkflowForm
 
     fallback = reverse("fine_list")
@@ -2205,8 +2207,14 @@ def fine_edit(request, pk):
                    "stage": fine.workflow_stage, "deadline": fine.action_deadline,
                    "next_action": fine.next_action or "triagem",
                    "received_on": tracking.get(fine.workflow_stage + "_received_on")}
+        driver_queryset = Driver.objects.none()
+        if fine.vehicle.sector_id:
+            driver_queryset = apply_driver_sector_scope(Driver.objects.all(), request.user).filter(
+                pk__in=Driver.objects.filter(sectors=fine.vehicle.sector_id).values("pk"),
+            ).order_by("name", "pk")
         form = FineWorkflowForm(request.POST if is_post else None, request.FILES if is_post else None,
-                                fine=fine, initial=initial, tracking=tracking, guided=True)
+                                fine=fine, initial=initial, tracking=tracking, guided=True,
+                                driver_queryset=driver_queryset)
         if is_post and form.is_valid():
             if form.cleaned_data["baseline"] != baseline:
                 form.add_error(None, "O registro mudou enquanto estava aberto. Reabra o auto antes de salvar.")

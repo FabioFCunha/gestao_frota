@@ -4,10 +4,16 @@ from decimal import Decimal
 from django import forms
 from django.utils import timezone
 
+from apps.fleet.models import Driver
 from apps.fleet.fine_workflow import (
     ACTIONS, A_RESOLVER, CLOSURES, EM_ANDAMENTO, ENCERRADAS, PAGAS, PROTOCOLS, STAGES,
     workflow_bucket,
 )
+
+
+class IndicatedDriverField(forms.ModelChoiceField):
+    def label_from_instance(self, driver):
+        return driver.name if driver.active else f"{driver.name} (inativo)"
 
 
 class FineWorkflowForm(forms.Form):
@@ -25,6 +31,10 @@ class FineWorkflowForm(forms.Form):
     next_action = forms.ChoiceField(label="Próxima ação", choices=[("", "Selecione")] + ACTIONS, required=False)
     deadline = forms.DateField(label="Prazo da próxima ação", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
     protocol_kind = forms.ChoiceField(label="Tipo de protocolo", choices=[("", "Selecione")] + PROTOCOLS, required=False)
+    indicated_driver = IndicatedDriverField(
+        label="Motorista a indicar", queryset=Driver.objects.none(), required=False,
+        empty_label="Selecione o motorista cadastrado",
+    )
     protocol_ref = forms.CharField(label="Protocolo do órgão (opcional)", max_length=150, required=False)
     paid_amount = forms.DecimalField(label="Valor efetivamente pago (R$)", max_digits=10, decimal_places=2, min_value=Decimal("0.01"), required=False)
     paid_on = forms.DateField(label="Data do pagamento", required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
@@ -46,11 +56,13 @@ class FineWorkflowForm(forms.Form):
     ])
     nic_reference = forms.CharField(label="Número do auto de não indicação (NIC), se já emitido", max_length=80, required=False)
 
-    def __init__(self, *args, fine, tracking=None, guided=False, **kwargs):
+    def __init__(self, *args, fine, tracking=None, guided=False, driver_queryset=None, **kwargs):
         self.fine = fine
         self.tracking = tracking or {}
         self.guided = guided
         super().__init__(*args, **kwargs)
+        if driver_queryset is not None:
+            self.fields["indicated_driver"].queryset = driver_queryset
 
     def clean_proof(self):
         proof = self.cleaned_data.get("proof")
@@ -87,6 +99,9 @@ class FineWorkflowForm(forms.Form):
             "pay": ("paid_amount", "paid_on", "proof"),
             "close": ("closure", "reason"),
         }
+        if self.guided and op == "protocol" and values.get("protocol_kind") == "indicar" and not values.get("indicated_driver"):
+            if "indicated_driver" not in self.errors:
+                self.add_error("indicated_driver", "Selecione o motorista indicado no protocolo.")
         for name in required.get(op, ()):
             if not values.get(name) and name not in self.errors:
                 self.add_error(name, "Preencha este campo.")
@@ -131,6 +146,17 @@ class FineWorkflowForm(forms.Form):
             data[v["protocol_kind"] + "_reference"] = v["protocol_ref"]
         elif op == "review":
             keep(("reviewed_on", "review_result", "nic_reference"))
+        driver = v.get("indicated_driver")
+        if driver and op == "protocol" and v.get("protocol_kind") == "indicar":
+            data["indicar_driver_id"] = str(driver.pk)
+            data["indicar_driver_name"] = driver.name
+        elif op == "plan" and v.get("next_action") == "indicar":
+            if driver:
+                data["planned_driver_id"] = str(driver.pk)
+                data["planned_driver_name"] = driver.name
+            else:
+                data.pop("planned_driver_id", None)
+                data.pop("planned_driver_name", None)
         return data
 
     def updates(self):

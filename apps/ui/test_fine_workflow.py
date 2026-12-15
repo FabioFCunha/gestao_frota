@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.template.loader import get_template
@@ -101,8 +102,12 @@ class FineWorkflowTests(SimpleTestCase):
         self.assertEqual(form.tracking_updates(), {"contacted_on": "2026-12-02", "defense_due": "2026-12-28"})
         form = self.guided("protocol", protocol_kind="indicar", filed_on="2026-12-04", protocol_ref="ORG-DEMO",
                            tracking=form.tracking_updates())
-        self.assertTrue(form.is_valid(), form.errors)
+        driver = SimpleNamespace(pk="driver-fixture", name="Motorista de teste")
+        form.data["indicated_driver"] = "driver-fixture"
+        with patch.object(form.fields["indicated_driver"], "to_python", return_value=driver):
+            self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.tracking_updates()["indicar_reference"], "ORG-DEMO")
+        self.assertEqual(form.tracking_updates()["indicar_driver_id"], "driver-fixture")
         self.assertEqual(form.tracking_updates()["defense_due"], "2026-12-28")
 
     def test_dual_deadlines_are_stored_without_inference(self):
@@ -124,3 +129,15 @@ class FineWorkflowTests(SimpleTestCase):
         self.fine.status.name = "Paga"
         form = self.guided("review", reviewed_on="2026-12-01", review_result="open")
         self.assertFalse(form.is_valid())
+
+    def test_protocol_indication_requires_driver_but_defense_does_not(self):
+        self.fine.workflow_stage = "autuacao"
+        fields = {"filed_on": "2026-12-04", "protocol_ref": "ORG-DEMO"}
+        self.assertIn("indicated_driver", self.guided("protocol", protocol_kind="indicar", **fields).errors)
+        self.assertTrue(self.guided("protocol", protocol_kind="defesa", **fields).is_valid())
+
+    def test_unavailable_driver_cannot_be_indicated(self):
+        self.fine.workflow_stage = "autuacao"
+        form = self.guided("protocol", protocol_kind="indicar", filed_on="2026-12-04",
+                           protocol_ref="ORG-DEMO", indicated_driver="e8603ec3-488c-42a2-a4c2-914d30816d9e")
+        self.assertIn("indicated_driver", form.errors)
