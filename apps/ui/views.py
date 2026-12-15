@@ -2195,10 +2195,8 @@ def fine_edit(request, pk):
             initial_operation = "close"
         elif tracking.get("review_result") == "open":
             initial_operation = "pay"
-        elif fine.workflow_stage == "autuacao" and not tracking.get("contacted_on"):
-            initial_operation = "contact"
         elif fine.workflow_stage == "autuacao":
-            initial_operation = "protocol"
+            initial_operation = "contact"
         elif fine.workflow_stage == "penalidade":
             initial_operation = "pay"
         else:
